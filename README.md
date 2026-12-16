@@ -35,17 +35,17 @@ See GhostGuard running on the PSoC Edge E84 development platform.
 
 ### Demo 01 — Hardware operation
 
-[![Watch Demo 01](https://img.shields.io/badge/▶_Watch_Demonstration_01-242424?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
+https://github.com/user-attachments/assets/c5d5e4d7-7106-42ab-9a23-000a06913320
 
-[Open recording: 18:44](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
+[Open full-resolution recording](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
 
 ### Demo 02 — Sensor demonstration
 
-[![Watch Demo 02](https://img.shields.io/badge/▶_Watch_Demonstration_02-242424?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
+https://github.com/user-attachments/assets/74c4a48a-e5d3-476c-bc41-648755a53239
 
-[Open recording: 18:52](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
+[Open original full-resolution recording](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
 
-> **Tip:** Open the recordings on GitHub to watch the full-resolution videos.
+> The second inline video is compressed to fit GitHub's attachment limit; use the original link for full resolution.
 
 ## System at a glance
 
