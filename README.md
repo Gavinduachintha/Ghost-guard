@@ -1,119 +1,231 @@
-# PSOC&trade; Edge MCU: Hello world
+<div align="center">
 
-This code example demonstrates a simple UART communication by printing the "Hello world" message on a terminal and blinking an LED using an Arm&reg; Cortex&reg;-M33 CPU on PSOC&trade; Edge MCU.
+# GHOSTGUARD
+### Intelligent Radar-Based Sensing & Detection
 
-This code example has a three project structure: CM33 secure, CM33 non-secure, and CM55 projects. All three projects are programmed to the external QSPI flash and executed in Execute in Place (XIP) mode. Extended boot launches the CM33 secure project from a fixed location in the external flash, which then configures the protection settings and launches the CM33 non-secure application. Additionally, CM33 non-secure application enables CM55 CPU and launches the CM55 application.
-> **Note:** On the KIT_PSE84_HMI, all three projects are programmed to the external OSPI flash instead of QSPI.
+**A multicore embedded sensing platform powered by Infineon PSoC Edge E84.**
 
-[View this README on GitHub.](https://github.com/Infineon/mtb-example-psoc-edge-hello-world)
+<br/>
 
-[Provide feedback on this code example.](https://yourvoice.infineon.com/jfe/form/SV_1NTns53sK2yiljn?Q_EED=eyJVbmlxdWUgRG9jIElkIjoiQ0UyMzg1NDEiLCJTcGVjIE51bWJlciI6IjAwMi0zODU0MSIsIkRvYyBUaXRsZSI6IlBTT0MmdHJhZGU7IEVkZ2UgTUNVOiBIZWxsbyB3b3JsZCIsInJpZCI6ImhpbWFuc2h1LnNoZWtoYXJAaW5maW5lb24uY29tIiwiRG9jIHZlcnNpb24iOiIyLjIuMCIsIkRvYyBMYW5ndWFnZSI6IkVuZ2xpc2giLCJEb2MgRGl2aXNpb24iOiJNQ0QiLCJEb2MgQlUiOiJJQ1ciLCJEb2MgRmFtaWx5IjoiUFNPQyJ9)
+[![Platform](https://img.shields.io/badge/Platform-PSoC%20Edge%20E84-202020?style=for-the-badge&logo=infineon&logoColor=white)](https://www.infineon.com/)
+[![MCU](https://img.shields.io/badge/Architecture-Cortex--M33%20%2B%20M55-202020?style=for-the-badge)](https://www.infineon.com/)
+[![Language](https://img.shields.io/badge/Language-C-202020?style=for-the-badge&logo=c&logoColor=white)](https://en.wikipedia.org/wiki/C_(programming_language))
+[![IDE](https://img.shields.io/badge/IDE-ModusToolbox%203.9-202020?style=for-the-badge)](https://www.infineon.com/modustoolbox)
 
-See the [Design and implementation](docs/design_and_implementation.md) for the functional description of this code example.
+<br/>
 
+*See beyond the visible.*
 
-## Requirements
+</div>
 
-- [ModusToolbox&trade;](https://www.infineon.com/modustoolbox) v3.7 or later (tested with v3.9)
-- Board support package (BSP) minimum required version: 1.0.0
-- Programming language: C
-- Associated parts: All [PSOC&trade; Edge MCU](https://www.infineon.com/products/microcontroller/32-bit-psoc-arm-cortex/32-bit-psoc-edge-arm) parts
+---
 
+## Overview
 
-## Supported toolchains (make variable 'TOOLCHAIN')
+**GhostGuard** is an embedded radar-based sensing and detection platform built around the **Infineon PSoC Edge E84**. It combines millimeter-wave radar, inertial sensing, magnetic-field measurement, and environmental sensing in a multicore architecture designed for real-time signal processing and intelligent detection.
 
-- GNU Arm&reg; Embedded Compiler v14.2.1 (`GCC_ARM`) – Default value of `TOOLCHAIN`
-- Arm&reg; Compiler v6.22 (`ARM`)
-- IAR C/C++ Compiler v9.70.4 (`IAR`)
-- Arm&reg; Toolchain for Embedded v22.1 (`LLVM_ARM`)
+The firmware builds upon Infineon's PSoC Edge Hello World reference project, evolving its multicore boot foundation into a dedicated sensing application.
 
+> [!NOTE]
+> GhostGuard is under active development. Sensor acquisition and processing capabilities are being integrated incrementally. Features described as planned are not yet represented as completed functionality.
 
-## Supported kits (make variable 'TARGET')
+## Live demonstrations
 
-- [PSOC&trade; Edge E84 Evaluation Kit](https://www.infineon.com/KIT_PSE84_EVAL) (`KIT_PSE84_EVAL_EPC2`) – Default value of `TARGET`
-- [PSOC&trade; Edge E84 Evaluation Kit](https://www.infineon.com/KIT_PSE84_EVAL) (`KIT_PSE84_EVAL_EPC4`)
-- [PSOC&trade; Edge E84 AI Kit](https://www.infineon.com/KIT_PSE84_AI) (`KIT_PSE84_AI`)
-- [PSOC&trade; Edge E84 HMI Kit](https://www.infineon.com/KIT_PSE84_HMI) (`KIT_PSE84_HMI`)
-- [PSOC&trade; Edge E846 Evaluation Kit](https://www.infineon.com/KIT_PSE846_EVAL) (`KIT_PSE846_EVAL_EPC2`)
+See GhostGuard running on the PSoC Edge E84 development platform.
 
-## Hardware setup
+### Demo 01 — Hardware operation
 
-This example uses the board's default configuration. See the kit user guide to ensure that the board is configured correctly.
+[![Watch Demo 01](https://img.shields.io/badge/▶_Watch_Demonstration_01-242424?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
 
-Ensure the following jumper and pin configuration on the board.
-- BOOT SW must be in the HIGH/ON position
-- J20 and J21 must be in the tristate/not connected (NC) position (for the PSOC&trade; Edge E84 Evaluation Kit)
-- All SW8 DIP switches in OFF position (for the PSOC&trade; Edge E846 Evaluation Kit)
+[Open recording: 18:44](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
 
-> **Note:** This hardware setup is not required for KIT_PSE84_AI.
+### Demo 02 — Sensor demonstration
 
-## Software setup
+[![Watch Demo 02](https://img.shields.io/badge/▶_Watch_Demonstration_02-242424?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
 
-See the [ModusToolbox&trade; tools package installation guide](https://www.infineon.com/ModusToolboxInstallguide) for information about installing and configuring the tools package.
+[Open recording: 18:52](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
 
-Install a terminal emulator if you do not have one. Instructions in this document use [Tera Term](https://teratermproject.github.io/index-en.html).
+> **Tip:** Open the recordings on GitHub to watch the full-resolution videos.
 
-This example requires no additional software or tools.
+## System at a glance
 
+| Component | Role |
+|:--|:--|
+| **PSoC Edge E84** | Main embedded processing platform |
+| **BGT60TR13C** | 60 GHz-class FMCW radar sensing |
+| **BMI270** | 6-axis accelerometer and gyroscope |
+| **BMM350** | 3-axis magnetometer |
+| **SHT40** | Temperature and relative humidity sensing |
+| **CM33 + CM55** | Multicore application and processing architecture |
 
-## Operation
+## Hardware platform
 
-See [Using the code example](docs/using_the_code_example.md) for instructions on creating a project, opening it in various supported IDEs, and performing tasks, such as building, programming, and debugging the application within the respective IDEs.
+| Radar | Inertial | Environmental |
+|:--:|:--:|:--:|
+| **BGT60TR13C** | **BMI270** | **SHT40** |
+| FMCW radar | Accelerometer + gyroscope | Temperature + humidity |
+| Range and motion sensing | Motion and orientation data | Environmental context |
 
-1. Connect the board to your PC using the provided USB cable through the KitProg3 USB connector
+### Sensor suite
 
-2. Open a terminal program and select the KitProg3 COM port. Set the serial port parameters to 8N1 and 115200 baud
+- **BGT60TR13C radar** — Provides radar measurements for range, motion, and target-analysis workflows.
+- **BMI270 IMU** — Supplies acceleration and angular-velocity measurements.
+- **BMM350 magnetometer** — Provides magnetic-field measurements for heading and orientation-related applications.
+- **SHT40 environmental sensor** — Measures ambient temperature and relative humidity.
 
-3. After programming, the application starts automatically. Confirm that "PSOC Edge MCU: Hello world" is displayed on the UART terminal
+## Multicore architecture
 
-   **Figure 1. Terminal output on program startup**
+GhostGuard retains the three-project boot architecture of the Infineon reference application.
 
-   ![](images/terminal-hello-world.png)
+```text
+┌──────────────────────────┐
+│      EXTENDED BOOT       │
+│   External Flash / XIP   │
+└────────────┬─────────────┘
+             │
+┌────────────▼─────────────┐
+│       CM33 SECURE        │
+│                          │
+│  Security configuration  │
+│  Memory protection       │
+│  Application launch      │
+└────────────┬─────────────┘
+             │
+┌────────────▼─────────────┐
+│     CM33 NON-SECURE      │
+│                          │
+│  Sensor initialization   │
+│  Radar acquisition       │
+│  IMU / Magnetometer      │
+│  Environmental sensing   │
+│  System diagnostics      │
+└────────────┬─────────────┘
+             │
+     Inter-core interface
+             │
+┌────────────▼─────────────┐
+│          CM55            │
+│                          │
+│  Radar signal processing │
+│  Motion analysis         │
+│  Sensor fusion           │
+│  Edge AI (planned)       │
+└──────────────────────────┘
+```
 
-4. Confirm that the kit 'User LED1' blinks at approximately 1 Hz
+| Core / stage | Responsibility |
+|:--|:--|
+| Extended Boot | Starts the secure application from external flash |
+| CM33 Secure | Configures security and launches the non-secure application |
+| CM33 Non-Secure | Sensor acquisition, peripheral management, and system coordination |
+| CM55 | Dedicated processing workloads as they are implemented |
 
+The CM33 Non-Secure application is the primary development target for sensor integration. CM55 is intended to host computationally intensive workloads as the processing pipeline evolves.
 
-## Related resources
+## Firmware capabilities
 
-Resources  | Links
------------|----------------------------------
-Application notes  | [AN235935](https://www.infineon.com/AN235935) – Getting started with PSOC&trade; Edge E8 MCU on ModusToolbox&trade; software
-Code examples  | [Using ModusToolbox&trade;](https://github.com/Infineon/Code-Examples-for-ModusToolbox-Software) on GitHub
-Device documentation | [PSOC&trade; Edge MCU datasheets](https://www.infineon.com/products/microcontroller/32-bit-psoc-arm-cortex/32-bit-psoc-edge-arm#documents) <br> [PSOC&trade; Edge MCU reference manuals](https://www.infineon.com/products/microcontroller/32-bit-psoc-arm-cortex/32-bit-psoc-edge-arm#documents)
-Development kits | Select your kits from the [Evaluation board finder](https://www.infineon.com/cms/en/design-support/finder-selection-tools/product-finder/evaluation-board)
-Libraries  | [mtb-dsl-pse8xxgp](https://github.com/Infineon/mtb-dsl-pse8xxgp) – Device support library for PSE8XXGP <br> [mtb-dsl-pse8x6](https://github.com/Infineon/mtb-dsl-pse8x6) – Device support library for PSE8X6 <br> [retarget-io](https://github.com/Infineon/retarget-io) – Utility library to retarget STDIO messages to a UART port
-Tools  | [ModusToolbox&trade;](https://www.infineon.com/modustoolbox) – ModusToolbox&trade; software is a collection of easy-to-use libraries and tools enabling rapid development with Infineon MCUs for applications ranging from wireless and cloud-connected systems, edge AI/ML, embedded sense and control, to wired USB connectivity using PSOC&trade; Industrial/IoT MCUs, AIROC&trade; Wi-Fi and Bluetooth&reg; connectivity devices, XMC&trade; Industrial MCUs, and EZ-USB&trade;/EZ-PD&trade; wired connectivity controllers. ModusToolbox&trade; incorporates a comprehensive set of BSPs, HAL, libraries, configuration tools, and provides support for industry-standard IDEs to fast-track your embedded application development
+### Current development focus
 
-<br>
+- [x] PSoC Edge E84 project foundation
+- [x] Infineon multicore boot architecture retained
+- [x] CM33 Non-Secure application as the primary sensor integration target
+- [ ] Unified GhostGuard sensor initialization
+- [ ] Integrated radar and sensor acquisition loop
+- [ ] Structured diagnostic output over UART
+- [ ] Robust sensor error handling
+- [ ] CM33–CM55 inter-core data exchange
+- [ ] Radar signal-processing pipeline
+- [ ] Motion and target detection
+- [ ] Sensor fusion
+- [ ] Edge AI inference
 
+*Checklist items indicate project integration status, not capabilities implied by the original Hello World example.*
 
-## Other resources
+## Software environment
 
-Infineon provides a wealth of data at [www.infineon.com](https://www.infineon.com) to help you select the right device, and quickly and effectively integrate it into your design.
+| Requirement | Version / configuration |
+|:--|:--|
+| Development board | KIT_PSE84_AI |
+| MCU | Infineon PSoC Edge E84 |
+| IDE / SDK | ModusToolbox 3.9 |
+| Language | C |
+| Toolchain | GNU Arm Embedded Compiler (`GCC_ARM`) |
+| Application target | CM33 Non-Secure |
+| Boot model | External flash, Execute In Place (XIP) |
 
+## Getting started
 
-## Document history
+### 1. Install the development environment
 
-Document title: *CE238541* – *PSOC&trade; Edge MCU: Hello world*
+Install [ModusToolbox](https://www.infineon.com/modustoolbox) and the required PSoC Edge device support packages.
 
- Version | Description of change
- ------- | ---------------------
- 1.x.0   | New code example <br> Early access release
- 2.0.0   | GitHub release
- 2.1.0   | Added support for KIT_PSE84_HMI
- 2.2.0   | Added support for KIT_PSE846_EVAL_EPC2
-<br>
+### 2. Clone the repository
 
+```bash
+git clone https://github.com/Gavinduachintha/Ghost-guard.git
+cd Ghost-guard
+```
 
-All referenced product or service names and trademarks are the property of their respective owners.
+### 3. Open the project
 
-The Bluetooth&reg; word mark and logos are registered trademarks owned by Bluetooth SIG, Inc., and any use of such marks by Infineon is under license.
+Import the project into ModusToolbox 3.9 and select the `KIT_PSE84_AI` target.
 
-PSOC&trade;, formerly known as PSoC&trade;, is a trademark of Infineon Technologies. Any references to PSoC&trade; in this document or others shall be deemed to refer to PSOC&trade;.
+Open the CM33 Non-Secure project for sensor application development.
 
----------------------------------------------------------
+### 4. Build and program
 
-(c) 2023-2026, Infineon Technologies AG, or an affiliate of Infineon Technologies AG. All rights reserved.
-This software, associated documentation and materials ("Software") is owned by Infineon Technologies AG or one of its affiliates ("Infineon") and is protected by and subject to worldwide patent protection, worldwide copyright laws, and international treaty provisions. Therefore, you may use this Software only as provided in the license agreement accompanying the software package from which you obtained this Software. If no license agreement applies, then any use, reproduction, modification, translation, or compilation of this Software is prohibited without the express written permission of Infineon.
-<br>
-Disclaimer: UNLESS OTHERWISE EXPRESSLY AGREED WITH INFINEON, THIS SOFTWARE IS PROVIDED AS-IS, WITH NO WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, ALL WARRANTIES OF NON-INFRINGEMENT OF THIRD-PARTY RIGHTS AND IMPLIED WARRANTIES SUCH AS WARRANTIES OF FITNESS FOR A SPECIFIC USE/PURPOSE OR MERCHANTABILITY. Infineon reserves the right to make changes to the Software without notice. You are responsible for properly designing, programming, and testing the functionality and safety of your intended application of the Software, as well as complying with any legal requirements related to its use. Infineon does not guarantee that the Software will be free from intrusion, data theft or loss, or other breaches (“Security Breaches”), and Infineon shall have no liability arising out of any Security Breaches. Unless otherwise explicitly approved by Infineon, the Software may not be used in any application where a failure of the Product or any consequences of the use thereof can reasonably be expected to result in personal injury.
+Build the required projects using the existing multicore build configuration. Preserve the secure boot and CM55 project dependencies when programming the complete application.
+
+### 5. Monitor UART output
+
+Connect the board through its KitProg3 USB interface and open the corresponding serial port.
+
+Configure the terminal:
+
+| Parameter | Value |
+|:--|:--|
+| Baud rate | 115200 |
+| Data bits | 8 |
+| Parity | None |
+| Stop bits | 1 |
+| Flow control | None |
+
+The firmware's diagnostic output is used to monitor startup and sensor initialization.
+
+## Development principles
+
+- **Modular firmware:** Keep sensor drivers and application logic separated.
+- **Incremental integration:** Validate each sensor before combining acquisition paths.
+- **Multicore where it matters:** Keep acquisition reliable and move compute-intensive processing to CM55 when appropriate.
+- **Hardware-aware implementation:** Use the supported Infineon libraries and board configuration.
+- **Observable systems:** Make initialization, sensor status, and runtime errors visible through diagnostics.
+
+## Project direction
+
+GhostGuard is being developed in stages:
+
+1. Establish a reliable multicore firmware foundation.
+2. Integrate and validate the complete sensor suite.
+3. Define inter-core communication and data ownership.
+4. Develop radar processing and motion-analysis pipelines.
+5. Introduce sensor fusion and intelligent detection.
+
+## Acknowledgements
+
+Built on the Infineon PSoC Edge MCU ecosystem and the official [PSoC Edge Hello World example](https://github.com/Infineon/mtb-example-psoc-edge-hello-world).
+
+- [Infineon ModusToolbox](https://www.infineon.com/modustoolbox)
+- [PSoC Edge E84 AI Kit](https://www.infineon.com/KIT_PSE84_AI)
+- [Infineon Developer Center](https://www.infineon.com/)
+
+---
+
+<div align="center">
+
+**GHOSTGUARD**
+
+*Embedded sensing. Radar intelligence. Multicore processing.*
+
+<sub>Developed with curiosity and C.</sub>
+
+</div>
