@@ -1,231 +1,294 @@
+# GHOSTGUARD
+
 <div align="center">
 
-# GHOSTGUARD
-### Intelligent Radar-Based Sensing & Detection
+### SEE BEYOND THE VISIBLE.
 
-**A multicore embedded sensing platform powered by Infineon PSoC Edge E84.**
+**A Multicore Embedded Sensor-Fusion & Real-Time Telemetry Platform**
 
-<br/>
+Powered by the **Infineon PSoC™ Edge E84 AI Kit**
 
-[![Platform](https://img.shields.io/badge/Platform-PSoC%20Edge%20E84-202020?style=for-the-badge&logo=infineon&logoColor=white)](https://www.infineon.com/)
-[![MCU](https://img.shields.io/badge/Architecture-Cortex--M33%20%2B%20M55-202020?style=for-the-badge)](https://www.infineon.com/)
-[![Language](https://img.shields.io/badge/Language-C-202020?style=for-the-badge&logo=c&logoColor=white)](https://en.wikipedia.org/wiki/C_(programming_language))
-[![IDE](https://img.shields.io/badge/IDE-ModusToolbox%203.9-202020?style=for-the-badge)](https://www.infineon.com/modustoolbox)
+<br>
 
-<br/>
+![Platform](https://img.shields.io/badge/PLATFORM-PSoC%20Edge%20E84-006699?style=for-the-badge&logo=infineon&logoColor=white)
+![Architecture](https://img.shields.io/badge/ARCHITECTURE-Cortex--M33%20%2B%20M55-202020?style=for-the-badge)
+![Language](https://img.shields.io/badge/LANGUAGE-C%20%7C%20Python-00599C?style=for-the-badge&logo=c)
+![IDE](https://img.shields.io/badge/IDE-ModusToolbox%203.9-4B275F?style=for-the-badge)
 
-*See beyond the visible.*
+[Overview](#overview) · [Features](#implemented-features) · [Architecture](#system-architecture) · [Hardware](#hardware--wiring) · [Getting Started](#getting-started) · [Roadmap](#roadmap)
 
 </div>
 
 ---
 
-## Overview
+## 01 / Overview
 
-**GhostGuard** is an embedded radar-based sensing and detection platform built around the **Infineon PSoC Edge E84**. It combines millimeter-wave radar, inertial sensing, magnetic-field measurement, and environmental sensing in a multicore architecture designed for real-time signal processing and intelligent detection.
+**GhostGuard** is a multicore embedded sensing and diagnostics platform built around the **Infineon PSoC™ Edge E84 AI Kit (`KIT_PSE84_AI`)**.
 
-The firmware builds upon Infineon's PSoC Edge Hello World reference project, evolving its multicore boot foundation into a dedicated sensing application.
+It integrates inertial, magnetic, and environmental sensing into a unified embedded system, combining real-time sensor acquisition, graphical visualization, and host-side telemetry.
 
-> [!NOTE]
-> GhostGuard is under active development. Sensor acquisition and processing capabilities are being integrated incrementally. Features described as planned are not yet represented as completed functionality.
+The firmware leverages Infineon's TrustZone-enabled multicore architecture, with sensor acquisition and display rendering running on the Cortex-M33 Non-Secure application.
 
-## Live demonstrations
+An external **1.14-inch ST7789V SPI display** provides an interactive three-screen telemetry HUD, while ANSI-formatted USB-UART output enables live monitoring through a companion Python application.
 
-See GhostGuard running on the PSoC Edge E84 development platform.
+<details>
+<summary><strong>Current development status</strong></summary>
 
-### Demo 01 — Hardware operation
+- [x] Multicore boot foundation
+- [x] Onboard sensor integration
+- [x] Sensor calibration and heading calculation
+- [x] Custom ST7789V display driver
+- [x] Three-screen interactive HUD
+- [x] USB-UART telemetry
+- [x] Python host visualizer
+- [ ] Tilt-compensated compass fusion
+- [ ] 60 GHz FMCW radar integration
+- [ ] Cortex-M55 signal-processing pipeline
 
-[![Watch Demo 01](https://img.shields.io/badge/▶_Watch_Demonstration_01-242424?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
+</details>
 
-[Open recording: 18:44](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20184459.mp4)
+---
 
-### Demo 02 — Sensor demonstration
+## 02 / Implemented Features
 
-[![Watch Demo 02](https://img.shields.io/badge/▶_Watch_Demonstration_02-242424?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
+### Sensor Acquisition
 
-[Open recording: 18:52](https://github.com/Gavinduachintha/Ghost-guard/blob/main/assets/Recording%202026-12-16%20185204.mp4)
+| Sensor | Interface | Measurements |
+|:---|:---:|:---|
+| **BMM350** Magnetometer | I3C | 3-axis magnetic field, heading |
+| **BMI270** IMU | I2C | 3-axis acceleration, angular velocity |
+| **SHT40** Environmental | I2C | Temperature, relative humidity |
 
-> **Tip:** Open the recordings on GitHub to watch the full-resolution videos.
+**Magnetic sensing**
+- Real-time magnetic field measurements in µT.
+- Hard-iron calibration offsets.
+- Live heading calculation from 0° to 360°.
 
-## System at a glance
+**Motion sensing**
+- Accelerometer measurements scaled to ±2g.
+- Gyroscope measurements scaled to ±2000 °/s.
+- Roll and pitch tracking.
 
-| Component | Role |
-|:--|:--|
-| **PSoC Edge E84** | Main embedded processing platform |
-| **BGT60TR13C** | 60 GHz-class FMCW radar sensing |
-| **BMI270** | 6-axis accelerometer and gyroscope |
-| **BMM350** | 3-axis magnetometer |
-| **SHT40** | Temperature and relative humidity sensing |
-| **CM33 + CM55** | Multicore application and processing architecture |
+**Environmental monitoring**
+- Ambient temperature monitoring.
+- Relative humidity measurement.
 
-## Hardware platform
+### Custom Display Driver
 
-| Radar | Inertial | Environmental |
-|:--:|:--:|:--:|
-| **BGT60TR13C** | **BMI270** | **SHT40** |
-| FMCW radar | Accelerometer + gyroscope | Temperature + humidity |
-| Range and motion sensing | Motion and orientation data | Environmental context |
+**ST7789V · 135 × 240 · SPI**
 
-### Sensor suite
+A lightweight, zero-dependency C display driver designed specifically for the external TFT panel.
 
-- **BGT60TR13C radar** — Provides radar measurements for range, motion, and target-analysis workflows.
-- **BMI270 IMU** — Supplies acceleration and angular-velocity measurements.
-- **BMM350 magnetometer** — Provides magnetic-field measurements for heading and orientation-related applications.
-- **SHT40 environmental sensor** — Measures ambient temperature and relative humidity.
+Implemented graphics primitives:
 
-## Multicore architecture
+- RGB565 color definitions.
+- Rectangle filling.
+- Bresenham line drawing.
+- Circle drawing.
+- Built-in 5 × 7 ASCII bitmap font.
+- Partial screen updates to reduce unnecessary redraws.
 
-GhostGuard retains the three-project boot architecture of the Infineon reference application.
+### Interactive Telemetry HUD
+
+The onboard USER BTN1 switches between three real-time visualization screens.
+
+| Screen | Interface | Description |
+|:---:|:---|:---|
+| `01` | Sensor Overview | Live MAG, ACC, GYR and ENV readings |
+| `02` | Digital Compass | 360° dial, cardinal markers and magnetic needle |
+| `03` | Bubble Level | Accelerometer-driven 2D tilt visualization |
+
+### Host-Side Telemetry
+
+The embedded firmware streams ANSI-colored sensor telemetry over KitProg3 USB-UART.
+
+- Serial communication at 115200 baud.
+- Color-coded terminal output.
+- Python-based host visualizer (`gui.py`).
+- Live sensor monitoring.
+
+---
+
+## 03 / System Architecture
+
+GhostGuard uses the PSoC Edge E84 multicore architecture, separating secure boot responsibilities, non-secure application execution, and planned signal-processing workloads.
 
 ```text
-┌──────────────────────────┐
-│      EXTENDED BOOT       │
-│   External Flash / XIP   │
-└────────────┬─────────────┘
-             │
-┌────────────▼─────────────┐
-│       CM33 SECURE        │
-│                          │
-│  Security configuration  │
-│  Memory protection       │
-│  Application launch      │
-└────────────┬─────────────┘
-             │
-┌────────────▼─────────────┐
-│     CM33 NON-SECURE      │
-│                          │
-│  Sensor initialization   │
-│  Radar acquisition       │
-│  IMU / Magnetometer      │
-│  Environmental sensing   │
-│  System diagnostics      │
-└────────────┬─────────────┘
-             │
-     Inter-core interface
-             │
-┌────────────▼─────────────┐
-│          CM55            │
-│                          │
-│  Radar signal processing │
-│  Motion analysis         │
-│  Sensor fusion           │
-│  Edge AI (planned)       │
-└──────────────────────────┘
+                 GHOSTGUARD PLATFORM
+                         |
+                  EXTENDED BOOT (XIP)
+                         |
+             +-----------+-----------+
+             |                       |
+       CORTEX-M33 SECURE       CORTEX-M33 NON-SECURE
+          proj_cm33_s             proj_cm33_ns
+             |                       |
+       TrustZone Setup          Sensor Acquisition
+       Memory Protection             |
+       Port 16 Unlock          +----+-----+
+                               |    |     |
+                             BMM350 BMI270 SHT40
+                               |    |     |
+                               +----+-----+
+                                    |
+                              Sensor Processing
+                                    |
+                         +----------+----------+
+                         |                     |
+                    ST7789V HUD           UART Telemetry
+                         |                     |
+                    SPI Display           Python GUI
+                                   
+                         CORTEX-M55
+                        proj_cm55
+                            |
+                     FUTURE PIPELINE
+                            |
+                    BGT60TR13C RADAR
+                    DSP / EDGE AI
 ```
 
-| Core / stage | Responsibility |
-|:--|:--|
-| Extended Boot | Starts the secure application from external flash |
-| CM33 Secure | Configures security and launches the non-secure application |
-| CM33 Non-Secure | Sensor acquisition, peripheral management, and system coordination |
-| CM55 | Dedicated processing workloads as they are implemented |
+### Processing Responsibilities
 
-The CM33 Non-Secure application is the primary development target for sensor integration. CM55 is intended to host computationally intensive workloads as the processing pipeline evolves.
+| Core / Project | Responsibility |
+|:---|:---|
+| Cortex-M33 Secure | TrustZone security, memory protection and peripheral access configuration |
+| Cortex-M33 Non-Secure | Sensor acquisition, display rendering and UART telemetry |
+| Cortex-M55 | Planned radar signal processing and Edge AI inference |
 
-## Firmware capabilities
+---
 
-### Current development focus
+## 04 / Hardware & Wiring
 
-- [x] PSoC Edge E84 project foundation
-- [x] Infineon multicore boot architecture retained
-- [x] CM33 Non-Secure application as the primary sensor integration target
-- [ ] Unified GhostGuard sensor initialization
-- [ ] Integrated radar and sensor acquisition loop
-- [ ] Structured diagnostic output over UART
-- [ ] Robust sensor error handling
-- [ ] CM33–CM55 inter-core data exchange
-- [ ] Radar signal-processing pipeline
-- [ ] Motion and target detection
-- [ ] Sensor fusion
-- [ ] Edge AI inference
+### Main Components
 
-*Checklist items indicate project integration status, not capabilities implied by the original Hello World example.*
+| Component | Hardware |
+|:---|:---|
+| Main Controller | Infineon PSoC Edge E84 AI Kit |
+| Magnetometer | BMM350 |
+| IMU | BMI270 |
+| Environmental Sensor | SHT40 |
+| Display | ST7789V 1.14-inch SPI TFT |
+| Radar (Planned) | Infineon BGT60TR13C |
+| Development Environment | ModusToolbox 3.9 |
 
-## Software environment
+### ST7789V Display Connections
 
-| Requirement | Version / configuration |
-|:--|:--|
-| Development board | KIT_PSE84_AI |
-| MCU | Infineon PSoC Edge E84 |
-| IDE / SDK | ModusToolbox 3.9 |
-| Language | C |
-| Toolchain | GNU Arm Embedded Compiler (`GCC_ARM`) |
-| Application target | CM33 Non-Secure |
-| Boot model | External flash, Execute In Place (XIP) |
+**Connection point:** KIT_PSE84_AI · Top-left 3.3 V Header J14
 
-## Getting started
+| Display Pin | PSoC Edge Pin | Function |
+|:---|:---|:---|
+| GND | GND | Ground |
+| VCC | VDD_3V3 | 3.3 V Power |
+| SCL | P16_0 | SPI Clock |
+| SDA | P16_1 | SPI MOSI |
+| CS | P16_3 | Chip Select |
+| DC | P16_4 | Data / Command |
+| RES | P16_5 | Hardware Reset |
+| BLK | P16_6 | Backlight Control |
 
-### 1. Install the development environment
+> **Hardware note:** Port 16 operates in the 3.3 V logic domain and shares traces with the DVP camera connector. Keep the camera module disconnected while the ST7789V display is connected.
 
-Install [ModusToolbox](https://www.infineon.com/modustoolbox) and the required PSoC Edge device support packages.
+---
 
-### 2. Clone the repository
+## 05 / Getting Started
+
+### Requirements
+
+- Infineon PSoC Edge E84 AI Kit (`KIT_PSE84_AI`).
+- ModusToolbox 3.9.
+- ST7789V 1.14-inch SPI TFT.
+- Python environment for the host visualizer.
+
+### Clone the Repository
 
 ```bash
-git clone https://github.com/Gavinduachintha/Ghost-guard.git
+git clone https://github.com/Gavinduachintha/Ghost-guard
 cd Ghost-guard
 ```
 
-### 3. Open the project
+### Build & Program
 
-Import the project into ModusToolbox 3.9 and select the `KIT_PSE84_AI` target.
+Open the project in ModusToolbox 3.9 and select `KIT_PSE84_AI`.
 
-Open the CM33 Non-Secure project for sensor application development.
+**Step 1 — Secure application**
 
-### 4. Build and program
+Build and program:
 
-Build the required projects using the existing multicore build configuration. Preserve the secure boot and CM55 project dependencies when programming the complete application.
+```text
+proj_cm33_s
+```
 
-### 5. Monitor UART output
+This configures the TrustZone security environment and the required Non-Secure peripheral permissions.
 
-Connect the board through its KitProg3 USB interface and open the corresponding serial port.
+**Step 2 — Non-Secure application**
 
-Configure the terminal:
+Build and program:
 
-| Parameter | Value |
-|:--|:--|
-| Baud rate | 115200 |
-| Data bits | 8 |
-| Parity | None |
-| Stop bits | 1 |
-| Flow control | None |
+```text
+proj_cm33_ns
+```
 
-The firmware's diagnostic output is used to monitor startup and sensor initialization.
+Press the RESET button on the development board after programming.
 
-## Development principles
+**Step 3 — Launch the HUD**
 
-- **Modular firmware:** Keep sensor drivers and application logic separated.
-- **Incremental integration:** Validate each sensor before combining acquisition paths.
-- **Multicore where it matters:** Keep acquisition reliable and move compute-intensive processing to CM55 when appropriate.
-- **Hardware-aware implementation:** Use the supported Infineon libraries and board configuration.
-- **Observable systems:** Make initialization, sensor status, and runtime errors visible through diagnostics.
+Press USER BTN1 to navigate through:
 
-## Project direction
+1. Sensor Overview
+2. Digital Compass
+3. Bubble Level
 
-GhostGuard is being developed in stages:
+**Step 4 — Monitor telemetry**
 
-1. Establish a reliable multicore firmware foundation.
-2. Integrate and validate the complete sensor suite.
-3. Define inter-core communication and data ownership.
-4. Develop radar processing and motion-analysis pipelines.
-5. Introduce sensor fusion and intelligent detection.
+Connect to the KitProg3 USB-UART interface.
 
-## Acknowledgements
+```text
+Baud rate : 115200
+Data bits : 8
+Parity    : None
+Stop bits : 1
+```
 
-Built on the Infineon PSoC Edge MCU ecosystem and the official [PSoC Edge Hello World example](https://github.com/Infineon/mtb-example-psoc-edge-hello-world).
+Alternatively, launch the Python companion:
 
-- [Infineon ModusToolbox](https://www.infineon.com/modustoolbox)
-- [PSoC Edge E84 AI Kit](https://www.infineon.com/KIT_PSE84_AI)
-- [Infineon Developer Center](https://www.infineon.com/)
+```bash
+python gui.py
+```
+
+---
+
+## 06 / Development Roadmap
+
+GhostGuard is being developed incrementally, expanding from sensor acquisition into radar-based sensing and multicore edge processing.
+
+| Status | Milestone |
+|:---:|:---|
+| [x] | Multicore boot foundation (CM33 Secure + Non-Secure) |
+| [x] | BMM350 I3C magnetometer integration |
+| [x] | Hard-iron magnetic calibration |
+| [x] | BMI270 IMU integration |
+| [x] | SHT40 environmental sensing |
+| [x] | Custom ST7789V SPI display driver |
+| [x] | Three-screen interactive telemetry HUD |
+| [x] | ANSI-colored UART telemetry |
+| [x] | Python host visualizer |
+| [ ] | Tilt-compensated compass fusion |
+| [ ] | BGT60TR13C FMCW radar acquisition |
+| [ ] | Range and motion detection |
+| [ ] | Cortex-M33 ↔ Cortex-M55 IPC pipeline |
+| [ ] | Edge AI inference |
 
 ---
 
 <div align="center">
 
-**GHOSTGUARD**
+### GHOSTGUARD
 
-*Embedded sensing. Radar intelligence. Multicore processing.*
+**SEE BEYOND THE VISIBLE.**
 
-<sub>Developed with curiosity and C.</sub>
+*Built with C, Python, sensors, and silicon.*
+
+[GitHub Repository](https://https://github.com/Gavinduachintha/Ghost-guard)
 
 </div>
