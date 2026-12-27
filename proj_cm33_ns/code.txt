@@ -1,25 +1,63 @@
-//This file contains the code for the temp and humid sensor, magnetometer and gyroscope
-
-#include "cybsp.h"
 #include "cy_pdl.h"
-#include "mtb_hal.h"
-#include "retarget_io_init.h"
-#include "mtb_bmm350.h"
+#include "cybsp.h"
 #include "mtb_bmi270.h"
+#include "mtb_bmm350.h"
+#include "mtb_hal.h"
 #include "mtb_sht4x.h"
+#include "retarget_io_init.h"
+#include "st7789v.h"
 #include "xensiv_bgt60trxx_mtb.h"
 #include <inttypes.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #define XENSIV_BGT60TRXX_CONF_IMPL
 
 /* Hard-iron calibration offsets (µT) */
-#define MAG_OFFSET_X        (-35.23f)
-#define MAG_OFFSET_Y        (-67.84f)
-#define MAG_OFFSET_Z        (0.0f)
+#define MAG_OFFSET_X (-35.23f)
+#define MAG_OFFSET_Y (-67.84f)
+#define MAG_OFFSET_Z (0.0f)
 
 /* BMI270 default sensitivity scale factors (±2g accel, ±2000 °/s gyro) */
-#define ACCEL_LSB_PER_G     (16384.0f)
-#define GYRO_LSB_PER_DPS    (16.4f)
+#define ACCEL_LSB_PER_G (16384.0f)
+#define GYRO_LSB_PER_DPS (16.4f)
+
+/* Math & Dial Geometry Constants */
+#define DEG_TO_RAD (0.0174532925f)
+#define RAD_TO_DEG (57.2957795f)
+#define DIAL_CX 175
+#define DIAL_CY 76
+#define DIAL_R 48
+#define NEEDLE_LEN 34
+
+/* ANSI colors definition */
+#define ANSI_RESET "\033[0m"
+#define ANSI_BOLD "\033[1m"
+#define ANSI_RED "\033[31m"
+#define ANSI_GREEN "\033[32m"
+#define ANSI_YELLOW "\033[33m"
+#define ANSI_BLUE "\033[34m"
+#define ANSI_MAGENTA "\033[35m"
+#define ANSI_CYAN "\033[36m"
+#define ANSI_WHITE "\033[37m"
+#define ANSI_GRAY "\033[90m"
+#define ANSI_CLEAR "\033[2J\033[H"
+#define ANSI_HOME "\033[H"
+
+/* Support both CYBSP_USER_BTN1 and CYBSP_USER_BTN across BSP revisions */
+#ifndef CYBSP_USER_BTN1_PORT
+#define CYBSP_USER_BTN1_PORT CYBSP_USER_BTN_PORT
+#define CYBSP_USER_BTN1_PIN CYBSP_USER_BTN_PIN
+#endif
+
+typedef enum {
+	SCREEN_OVERVIEW = 0,
+	SCREEN_COMPASS = 1,
+	SCREEN_LEVEL = 2,
+	SCREEN_COUNT = 3
+} ui_screen_t;
 
 /* I3C & BMM350 objects */
 cy_stc_i3c_context_t CYBSP_I3C_CONTROLLER_context;
@@ -30,185 +68,397 @@ cy_stc_scb_i2c_context_t CYBSP_I2C_CONTROLLER_context;
 mtb_hal_i2c_t i2c_controller_hal_obj;
 mtb_bmi270_t motion_sensor;
 
-void CYBSP_I3C_CONTROLLER_Interrupt(void)
-{
-    Cy_I3C_Interrupt(CYBSP_I3C_CONTROLLER_HW, &CYBSP_I3C_CONTROLLER_context);
+/* ST7789V SPI context */
+cy_stc_scb_spi_context_t tft_spi_ctx;
+
+/* Previous needle/bubble coordinates for zero-flicker erase */
+static int16_t prev_nx = DIAL_CX, prev_ny = DIAL_CY - NEEDLE_LEN;
+static int16_t prev_sx = DIAL_CX, prev_sy = DIAL_CY + (NEEDLE_LEN / 2);
+static int16_t prev_bx = DIAL_CX, prev_by = DIAL_CY;
+
+void CYBSP_I3C_CONTROLLER_Interrupt(void) {
+	Cy_I3C_Interrupt(CYBSP_I3C_CONTROLLER_HW, &CYBSP_I3C_CONTROLLER_context);
 }
 
-void CYBSP_I2C_CONTROLLER_Interrupt(void)
-{
-    Cy_SCB_I2C_Interrupt(CYBSP_I2C_CONTROLLER_HW, &CYBSP_I2C_CONTROLLER_context);
+void CYBSP_I2C_CONTROLLER_Interrupt(void) {
+	Cy_SCB_I2C_Interrupt(CYBSP_I2C_CONTROLLER_HW,
+						 &CYBSP_I2C_CONTROLLER_context);
 }
 
-int main(void)
-{
-    cy_rslt_t result;
-    cy_en_i3c_status_t i3cStatus;
-    cy_en_scb_i2c_status_t i2cStatus;
-    cy_en_sysint_status_t sysStatus;
+/* Edge-detected check on onboard User Button (active-low) */
+static bool user_button_pressed(void) {
+	static uint32_t last_state = 1UL;
+	uint32_t now = Cy_GPIO_Read(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
+	bool pressed = (last_state == 1UL && now == 0UL);
+	last_state = now;
+	return pressed;
+}
 
-    mtb_bmm350_data_t mag_data;
-    mtb_bmi270_data_t imu_data;
-    int32_t sht_temp_milli = 0;
-    int32_t sht_hum_milli = 0;
-    uint32_t loop_count = 0;
+static const char *heading_to_cardinal(float deg) {
+	static const char *dirs[8] = {"N ", "NE", "E ", "SE",
+								  "S ", "SW", "W ", "NW"};
+	int idx = (int)((deg + 22.5f) / 45.0f) & 7;
+	return dirs[idx];
+}
 
-    cy_stc_sysint_t CYBSP_I3C_CONTROLLER_IRQ_cfg =
-    {
-        .intrSrc      = CYBSP_I3C_CONTROLLER_IRQ,
-        .intrPriority = 2UL
-    };
+static void draw_screen_template(ui_screen_t scr) {
+	ST7789_FillScreen(COLOR_BLACK);
+	ST7789_FillRect(0, 0, 240, 18, COLOR_BLUE);
 
-    cy_stc_sysint_t CYBSP_I2C_CONTROLLER_IRQ_cfg =
-    {
-        .intrSrc      = CYBSP_I2C_CONTROLLER_IRQ,
-        .intrPriority = 2UL
-    };
+	/* Reset needle/bubble erase tracking on screen switch */
+	prev_nx = DIAL_CX;
+	prev_ny = DIAL_CY - NEEDLE_LEN;
+	prev_sx = DIAL_CX;
+	prev_sy = DIAL_CY + (NEEDLE_LEN / 2);
+	prev_bx = DIAL_CX;
+	prev_by = DIAL_CY;
 
-    cy_stc_i3c_device_t i3c_device_address =
-    {
-        .staticAddress = MTB_BMM350_ADDRESS_SEC
-    };
+	if (scr == SCREEN_OVERVIEW) {
+		ST7789_DrawString(6, 5, "1/3 SENSOR OVERVIEW", COLOR_WHITE, COLOR_BLUE,
+						  1);
+		ST7789_DrawString(4, 28, "MAG:", COLOR_CYAN, COLOR_BLACK, 1);
+		ST7789_DrawString(4, 52, "ACC:", COLOR_GREEN, COLOR_BLACK, 1);
+		ST7789_DrawString(4, 76, "GYR:", COLOR_MAGENTA, COLOR_BLACK, 1);
+		ST7789_DrawString(4, 102, "ENV:", COLOR_YELLOW, COLOR_BLACK, 1);
+	} else if (scr == SCREEN_COMPASS) {
+		ST7789_DrawString(6, 5, "2/3 DIGITAL COMPASS", COLOR_WHITE, COLOR_BLUE,
+						  1);
+		ST7789_DrawString(6, 30, "HEADING:", COLOR_CYAN, COLOR_BLACK, 1);
+		ST7789_DrawString(6, 74, "DIR:", COLOR_CYAN, COLOR_BLACK, 1);
 
-    /* Initializes the device and board peripherals. */
-    result = cybsp_init();
-    if (CY_RSLT_SUCCESS != result)
-    {
-        CY_ASSERT(0);
-    }
+		ST7789_DrawCircle(DIAL_CX, DIAL_CY, DIAL_R, COLOR_CYAN);
+		ST7789_DrawCircle(DIAL_CX, DIAL_CY, DIAL_R - 1, COLOR_GRAY);
+		ST7789_DrawString(DIAL_CX - 3, DIAL_CY - DIAL_R + 4, "N", COLOR_RED,
+						  COLOR_BLACK, 1);
+		ST7789_DrawString(DIAL_CX - 3, DIAL_CY + DIAL_R - 11, "S", COLOR_WHITE,
+						  COLOR_BLACK, 1);
+		ST7789_DrawString(DIAL_CX + DIAL_R - 10, DIAL_CY - 4, "E", COLOR_WHITE,
+						  COLOR_BLACK, 1);
+		ST7789_DrawString(DIAL_CX - DIAL_R + 5, DIAL_CY - 4, "W", COLOR_WHITE,
+						  COLOR_BLACK, 1);
+	} else if (scr == SCREEN_LEVEL) {
+		ST7789_DrawString(6, 5, "3/3 BUBBLE LEVEL", COLOR_WHITE, COLOR_BLUE, 1);
+		ST7789_DrawString(6, 32, "ROLL:", COLOR_GREEN, COLOR_BLACK, 1);
+		ST7789_DrawString(6, 74, "PITCH:", COLOR_GREEN, COLOR_BLACK, 1);
 
-    /* Enables global interrupts. */
-    __enable_irq();
+		ST7789_DrawCircle(DIAL_CX, DIAL_CY, DIAL_R, COLOR_GREEN);
+		ST7789_DrawCircle(DIAL_CX, DIAL_CY, 12, COLOR_GRAY);
+		ST7789_DrawLine(DIAL_CX - DIAL_R, DIAL_CY, DIAL_CX + DIAL_R, DIAL_CY,
+						COLOR_GRAY);
+		ST7789_DrawLine(DIAL_CX, DIAL_CY - DIAL_R, DIAL_CX, DIAL_CY + DIAL_R,
+						COLOR_GRAY);
+	}
+}
 
-    /* Initializes retarget-io middleware. */
-    init_retarget_io();
+static void update_compass_view(float heading_deg) {
+	char buf[24];
+	int hdg10 = (int)(heading_deg * 10.0f + 0.5f);
 
-    /* -------------------------------------------------------------------------
-     * 1. Initialize I3C and BMM350 Magnetometer
-     * ------------------------------------------------------------------------- */
-    i3cStatus = Cy_I3C_Init(CYBSP_I3C_CONTROLLER_HW, &CYBSP_I3C_CONTROLLER_config,
-                            &CYBSP_I3C_CONTROLLER_context);
-    if (CY_I3C_SUCCESS != i3cStatus)
-    {
-        CY_ASSERT(0);
-    }
+	snprintf(buf, sizeof(buf), "%3d.%d", hdg10 / 10, hdg10 % 10);
+	ST7789_DrawString(6, 44, buf, COLOR_YELLOW, COLOR_BLACK, 2);
+	ST7789_DrawString(6, 88, heading_to_cardinal(heading_deg), COLOR_WHITE,
+					  COLOR_BLACK, 2);
 
-    sysStatus = Cy_SysInt_Init(&CYBSP_I3C_CONTROLLER_IRQ_cfg, &CYBSP_I3C_CONTROLLER_Interrupt);
-    if (CY_SYSINT_SUCCESS != sysStatus)
-    {
-        CY_ASSERT(0);
-    }
+	/* Erase old needle */
+	ST7789_DrawLine(DIAL_CX, DIAL_CY, prev_nx, prev_ny, COLOR_BLACK);
+	ST7789_DrawLine(DIAL_CX, DIAL_CY, prev_sx, prev_sy, COLOR_BLACK);
 
-    NVIC_EnableIRQ((IRQn_Type)CYBSP_I3C_CONTROLLER_IRQ_cfg.intrSrc);
-    Cy_I3C_Enable(CYBSP_I3C_CONTROLLER_HW, &CYBSP_I3C_CONTROLLER_context);
+	/* Draw new needle */
+	float rad = heading_deg * DEG_TO_RAD;
+	int16_t nx = DIAL_CX + (int16_t)(sinf(rad) * NEEDLE_LEN);
+	int16_t ny = DIAL_CY - (int16_t)(cosf(rad) * NEEDLE_LEN);
+	int16_t sx = DIAL_CX - (int16_t)(sinf(rad) * (NEEDLE_LEN / 2));
+	int16_t sy = DIAL_CY + (int16_t)(cosf(rad) * (NEEDLE_LEN / 2));
 
-    result = mtb_bmm350_init_i3c(&magnetometer, CYBSP_I3C_CONTROLLER_HW,
-                                 &CYBSP_I3C_CONTROLLER_context, &i3c_device_address);
-    if (CY_RSLT_SUCCESS != result)
-    {
-        printf("BMM350 init FAILED: err=0x%08" PRIx32 "\r\n", result);
-        CY_ASSERT(0);
-    }
+	ST7789_DrawLine(DIAL_CX, DIAL_CY, nx, ny, COLOR_RED);
+	ST7789_DrawLine(DIAL_CX, DIAL_CY, sx, sy, COLOR_WHITE);
+	ST7789_FillRect(DIAL_CX - 2, DIAL_CY - 2, 5, 5, COLOR_YELLOW);
 
-    /* -------------------------------------------------------------------------
-     * 2. Initialize Shared I2C Bus (BMI270 + SHT40)
-     * ------------------------------------------------------------------------- */
-    i2cStatus = Cy_SCB_I2C_Init(CYBSP_I2C_CONTROLLER_HW, &CYBSP_I2C_CONTROLLER_config,
-                                &CYBSP_I2C_CONTROLLER_context);
-    if (CY_SCB_I2C_SUCCESS != i2cStatus)
-    {
-        CY_ASSERT(0);
-    }
+	prev_nx = nx;
+	prev_ny = ny;
+	prev_sx = sx;
+	prev_sy = sy;
+}
 
-    sysStatus = Cy_SysInt_Init(&CYBSP_I2C_CONTROLLER_IRQ_cfg, &CYBSP_I2C_CONTROLLER_Interrupt);
-    if (CY_SYSINT_SUCCESS != sysStatus)
-    {
-        CY_ASSERT(0);
-    }
+static void update_level_view(float acc_x, float acc_y, float acc_z) {
+	char buf[24];
 
-    NVIC_EnableIRQ((IRQn_Type)CYBSP_I2C_CONTROLLER_IRQ_cfg.intrSrc);
-    Cy_SCB_I2C_Enable(CYBSP_I2C_CONTROLLER_HW);
+	float roll = atan2f(acc_y, acc_z) * RAD_TO_DEG;
+	float pitch =
+		atan2f(-acc_x, sqrtf(acc_y * acc_y + acc_z * acc_z)) * RAD_TO_DEG;
 
-    result = mtb_hal_i2c_setup(&i2c_controller_hal_obj, &CYBSP_I2C_CONTROLLER_hal_config,
-                               &CYBSP_I2C_CONTROLLER_context, NULL);
-    if (CY_RSLT_SUCCESS != result)
-    {
-        printf("I2C HAL setup FAILED: err=0x%08" PRIx32 "\r\n", result);
-        CY_ASSERT(0);
-    }
+	int r10 = (int)(roll * 10.0f);
+	int p10 = (int)(pitch * 10.0f);
 
-    /* Initialize BMI270 Accelerometer + Gyroscope */
-    result = mtb_bmi270_init_i2c(&motion_sensor, &i2c_controller_hal_obj,
-                                 MTB_BMI270_ADDRESS_DEFAULT);
-    if (CY_RSLT_SUCCESS != result)
-    {
-        printf("BMI270 init FAILED: err=0x%08" PRIx32 "\r\n", result);
-        CY_ASSERT(0);
-    }
+	snprintf(buf, sizeof(buf), "%c%2d.%d", (r10 < 0) ? '-' : '+', abs(r10) / 10,
+			 abs(r10) % 10);
+	ST7789_DrawString(6, 46, buf, COLOR_WHITE, COLOR_BLACK, 2);
 
-    result = mtb_bmi270_config_default(&motion_sensor);
-    if (CY_RSLT_SUCCESS != result)
-    {
-        printf("BMI270 config FAILED: err=0x%08" PRIx32 "\r\n", result);
-        CY_ASSERT(0);
-    }
+	snprintf(buf, sizeof(buf), "%c%2d.%d", (p10 < 0) ? '-' : '+', abs(p10) / 10,
+			 abs(p10) % 10);
+	ST7789_DrawString(6, 88, buf, COLOR_WHITE, COLOR_BLACK, 2);
 
-    /* Initialize SHT40 Temperature + Humidity Sensor (0x44) */
-    result = mtb_sht4x_init(&i2c_controller_hal_obj, MTB_SHT40_ADDRESS_DEFAULT);
-    if (CY_RSLT_SUCCESS != result)
-    {
-        printf("SHT40 init FAILED: err=0x%08" PRIx32 "\r\n", result);
-        CY_ASSERT(0);
-    }
+	/* Erase old bubble and restore crosshairs */
+	ST7789_FillRect(prev_bx - 4, prev_by - 4, 9, 9, COLOR_BLACK);
+	ST7789_DrawLine(DIAL_CX - DIAL_R, DIAL_CY, DIAL_CX + DIAL_R, DIAL_CY,
+					COLOR_GRAY);
+	ST7789_DrawLine(DIAL_CX, DIAL_CY - DIAL_R, DIAL_CX, DIAL_CY + DIAL_R,
+					COLOR_GRAY);
+	ST7789_DrawCircle(DIAL_CX, DIAL_CY, 12, COLOR_GRAY);
 
-    /* -------------------------------------------------------------------------
-     * 3. Main Sensor Read Loop
-     * ------------------------------------------------------------------------- */
-    for (;;)
-    {
-        /* Read BMM350 Magnetometer & Die Temperature */
-        result = mtb_bmm350_read(&magnetometer, &mag_data);
-        if (CY_RSLT_SUCCESS == result)
-        {
-            float cal_x = mag_data.sensor_data.x - MAG_OFFSET_X;
-            float cal_y = mag_data.sensor_data.y - MAG_OFFSET_Y;
-            float cal_z = mag_data.sensor_data.z - MAG_OFFSET_Z;
+	/* Map +/-45 deg tilt to +/-36 px inside the 48 px ring */
+	int16_t bx = DIAL_CX + (int16_t)(roll * (36.0f / 45.0f));
+	int16_t by = DIAL_CY + (int16_t)(pitch * (36.0f / 45.0f));
+	if (bx < DIAL_CX - 36)
+		bx = DIAL_CX - 36;
+	if (bx > DIAL_CX + 36)
+		bx = DIAL_CX + 36;
+	if (by < DIAL_CY - 36)
+		by = DIAL_CY - 36;
+	if (by > DIAL_CY + 36)
+		by = DIAL_CY + 36;
 
-            printf("Mag: %.2f, %.2f, %.2f\r\n", (double)cal_x, (double)cal_y, (double)cal_z);
-            printf("Temp: %.2f\r\n", (double)mag_data.sensor_data.temperature);
-        }
+	uint16_t bubble_color = (fabsf(roll) < 2.0f && fabsf(pitch) < 2.0f)
+								? COLOR_GREEN
+								: COLOR_YELLOW;
+	ST7789_FillRect(bx - 4, by - 4, 9, 9, bubble_color);
 
-        /* Read BMI270 Accelerometer & Gyroscope */
-        result = mtb_bmi270_read(&motion_sensor, &imu_data);
-        if (CY_RSLT_SUCCESS == result)
-        {
-            float acc_x = (float)imu_data.sensor_data.acc.x / ACCEL_LSB_PER_G;
-            float acc_y = (float)imu_data.sensor_data.acc.y / ACCEL_LSB_PER_G;
-            float acc_z = (float)imu_data.sensor_data.acc.z / ACCEL_LSB_PER_G;
+	prev_bx = bx;
+	prev_by = by;
+}
 
-            float gyr_x = (float)imu_data.sensor_data.gyr.x / GYRO_LSB_PER_DPS;
-            float gyr_y = (float)imu_data.sensor_data.gyr.y / GYRO_LSB_PER_DPS;
-            float gyr_z = (float)imu_data.sensor_data.gyr.z / GYRO_LSB_PER_DPS;
+int main(void) {
+	cy_rslt_t result;
+	cy_en_i3c_status_t i3cStatus;
+	cy_en_scb_i2c_status_t i2cStatus;
+	cy_en_sysint_status_t sysStatus;
 
-            printf("Acc: %.3f, %.3f, %.3f\r\n", (double)acc_x, (double)acc_y, (double)acc_z);
-            printf("Gyr: %.2f, %.2f, %.2f\r\n", (double)gyr_x, (double)gyr_y, (double)gyr_z);
-        }
+	mtb_bmm350_data_t mag_data;
+	mtb_bmi270_data_t imu_data;
+	int32_t sht_temp_milli = 0;
+	int32_t sht_hum_milli = 0;
+	uint32_t loop_count = 0;
+	char line_buf[40];
+	ui_screen_t current_screen = SCREEN_OVERVIEW;
 
-        /* Read SHT40 Ambient Temp & Humidity every ~1 second (20 * 50ms) */
-        if ((loop_count % 20U) == 0U)
-        {
-            result = mtb_sht4x_measure_high_precision(&i2c_controller_hal_obj,
-                                                      &sht_temp_milli, &sht_hum_milli);
-            if (CY_RSLT_SUCCESS == result)
-            {
-                float sht_temp_c = (float)sht_temp_milli / 1000.0f;
-                float sht_hum_rh = (float)sht_hum_milli / 1000.0f;
+	cy_stc_sysint_t CYBSP_I3C_CONTROLLER_IRQ_cfg = {
+		.intrSrc = CYBSP_I3C_CONTROLLER_IRQ, .intrPriority = 2UL};
 
-                printf("Env: %.2f, %.2f\r\n", (double)sht_temp_c, (double)sht_hum_rh);
-            }
-        }
+	cy_stc_sysint_t CYBSP_I2C_CONTROLLER_IRQ_cfg = {
+		.intrSrc = CYBSP_I2C_CONTROLLER_IRQ, .intrPriority = 2UL};
 
-        loop_count++;
-        Cy_SysLib_Delay(50);
-    }
+	cy_stc_i3c_device_t i3c_device_address = {.staticAddress =
+												  MTB_BMM350_ADDRESS_SEC};
+
+	/* Initializes the device and board peripherals. */
+	result = cybsp_init();
+	if (CY_RSLT_SUCCESS != result) {
+		CY_ASSERT(0);
+	}
+
+	/* Enables global interrupts. */
+	__enable_irq();
+
+	/* Initializes retarget-io middleware. */
+	init_retarget_io();
+
+	/* -------------------------------------------------------------------------
+	 * 0. Initialize 1.14" ST7789V SPI Display (240x135 Landscape)
+	 * -------------------------------------------------------------------------
+	 */
+	const st7789_cfg_t lcd_cfg = {
+		.spi_hw = TFT_SPI_HW,
+		.spi_cfg = &TFT_SPI_config,
+		.spi_ctx = &tft_spi_ctx,
+		.cs_port = P16_3_PORT,
+		.cs_pin = P16_3_PIN,
+		.dc_port = P16_4_PORT,
+		.dc_pin = P16_4_PIN,
+		.rst_port = P16_5_PORT,
+		.rst_pin = P16_5_PIN,
+		.blk_port = P16_6_PORT,
+		.blk_pin = P16_6_PIN,
+	};
+	ST7789_Init(&lcd_cfg);
+	draw_screen_template(current_screen);
+
+	/* -------------------------------------------------------------------------
+	 * 1. Initialize I3C and BMM350 Magnetometer
+	 * -------------------------------------------------------------------------
+	 */
+	i3cStatus =
+		Cy_I3C_Init(CYBSP_I3C_CONTROLLER_HW, &CYBSP_I3C_CONTROLLER_config,
+					&CYBSP_I3C_CONTROLLER_context);
+	if (CY_I3C_SUCCESS != i3cStatus) {
+		CY_ASSERT(0);
+	}
+
+	sysStatus = Cy_SysInt_Init(&CYBSP_I3C_CONTROLLER_IRQ_cfg,
+							   &CYBSP_I3C_CONTROLLER_Interrupt);
+	if (CY_SYSINT_SUCCESS != sysStatus) {
+		CY_ASSERT(0);
+	}
+	NVIC_EnableIRQ((IRQn_Type)CYBSP_I3C_CONTROLLER_IRQ_cfg.intrSrc);
+	Cy_I3C_Enable(CYBSP_I3C_CONTROLLER_HW, &CYBSP_I3C_CONTROLLER_context);
+	result =
+		mtb_bmm350_init_i3c(&magnetometer, CYBSP_I3C_CONTROLLER_HW,
+							&CYBSP_I3C_CONTROLLER_context, &i3c_device_address);
+	if (CY_RSLT_SUCCESS != result) {
+		printf("BMM350 init FAILED: err=0x%08" PRIx32 "\r\n", result);
+		ST7789_DrawString(34, 28, "INIT ERROR", COLOR_RED, COLOR_BLACK, 1);
+		CY_ASSERT(0);
+	}
+	/* -------------------------------------------------------------------------
+	 * 2. Initialize Shared I2C Bus (BMI270 + SHT40)
+	 * -------------------------------------------------------------------------
+	 */
+	i2cStatus =
+		Cy_SCB_I2C_Init(CYBSP_I2C_CONTROLLER_HW, &CYBSP_I2C_CONTROLLER_config,
+						&CYBSP_I2C_CONTROLLER_context);
+	if (CY_SCB_I2C_SUCCESS != i2cStatus) {
+		CY_ASSERT(0);
+	}
+	sysStatus = Cy_SysInt_Init(&CYBSP_I2C_CONTROLLER_IRQ_cfg,
+							   &CYBSP_I2C_CONTROLLER_Interrupt);
+	if (CY_SYSINT_SUCCESS != sysStatus) {
+		CY_ASSERT(0);
+	}
+	NVIC_EnableIRQ((IRQn_Type)CYBSP_I2C_CONTROLLER_IRQ_cfg.intrSrc);
+	Cy_SCB_I2C_Enable(CYBSP_I2C_CONTROLLER_HW);
+	result = mtb_hal_i2c_setup(&i2c_controller_hal_obj,
+							   &CYBSP_I2C_CONTROLLER_hal_config,
+							   &CYBSP_I2C_CONTROLLER_context, NULL);
+	if (CY_RSLT_SUCCESS != result) {
+		printf("I2C HAL setup FAILED: err=0x%08" PRIx32 "\r\n", result);
+		CY_ASSERT(0);
+	}
+	/* Initialize BMI270 Accelerometer + Gyroscope */
+	result = mtb_bmi270_init_i2c(&motion_sensor, &i2c_controller_hal_obj,
+								 MTB_BMI270_ADDRESS_DEFAULT);
+	if (CY_RSLT_SUCCESS != result) {
+		printf("BMI270 init FAILED: err=0x%08" PRIx32 "\r\n", result);
+		ST7789_DrawString(34, 52, "INIT ERROR", COLOR_RED, COLOR_BLACK, 1);
+		CY_ASSERT(0);
+	}
+	result = mtb_bmi270_config_default(&motion_sensor);
+	if (CY_RSLT_SUCCESS != result) {
+		printf("BMI270 config FAILED: err=0x%08" PRIx32 "\r\n", result);
+		CY_ASSERT(0);
+	}
+	/* Initialize SHT40 Temperature + Humidity Sensor (0x44) */
+	result = mtb_sht4x_init(&i2c_controller_hal_obj, MTB_SHT40_ADDRESS_DEFAULT);
+	if (CY_RSLT_SUCCESS != result) {
+		printf("SHT40 init FAILED: err=0x%08" PRIx32 "\r\n", result);
+		ST7789_DrawString(34, 102, "INIT ERROR", COLOR_RED, COLOR_BLACK, 1);
+		CY_ASSERT(0);
+	}
+	/* -------------------------------------------------------------------------
+	 * 3. Main Sensor Read & Multi-Screen UI Loop
+	 * -------------------------------------------------------------------------
+	 */
+	for (;;) {
+		printf(ANSI_CLEAR);
+		/* Check User Button press to switch screens */
+		if (user_button_pressed()) {
+			current_screen = (ui_screen_t)((current_screen + 1) % SCREEN_COUNT);
+			draw_screen_template(current_screen);
+			if (current_screen == SCREEN_OVERVIEW) {
+				loop_count = 0;
+			}
+		}
+		/* Read BMM350 Magnetometer & Die Temperature */
+		result = mtb_bmm350_read(&magnetometer, &mag_data);
+		if (CY_RSLT_SUCCESS == result) {
+			float cal_x = mag_data.sensor_data.x - MAG_OFFSET_X;
+			float cal_y = mag_data.sensor_data.y - MAG_OFFSET_Y;
+			float cal_z = mag_data.sensor_data.z - MAG_OFFSET_Z;
+			printf(ANSI_BOLD ANSI_CYAN "Mag  " ANSI_RESET ANSI_CYAN
+									   "X: %8.2f  Y: %8.2f  Z: %8.2f" ANSI_RESET
+									   "\r\n",
+				   (double)cal_x, (double)cal_y, (double)cal_z);
+			printf(ANSI_BOLD ANSI_YELLOW "Temp " ANSI_RESET ANSI_YELLOW
+										 "%.2f C" ANSI_RESET "\r\n",
+				   (double)mag_data.sensor_data.temperature);
+			if (current_screen == SCREEN_OVERVIEW) {
+				snprintf(line_buf, sizeof(line_buf), "%4d %4d %4d uT    ",
+						 (int)cal_x, (int)cal_y, (int)cal_z);
+				ST7789_DrawString(34, 28, line_buf, COLOR_WHITE, COLOR_BLACK,
+								  1);
+			} else if (current_screen == SCREEN_COMPASS) {
+				float heading = atan2f(cal_y, cal_x) * RAD_TO_DEG;
+				if (heading < 0.0f) {
+					heading += 360.0f;
+				}
+				update_compass_view(heading);
+			}
+		} else {
+			printf(ANSI_RED "BMM350 read error!\r\n" ANSI_RESET);
+			if (current_screen == SCREEN_OVERVIEW) {
+				ST7789_DrawString(34, 28, "READ ERROR            ", COLOR_RED,
+								  COLOR_BLACK, 1);
+			}
+		}
+		/* Read BMI270 Accelerometer & Gyroscope */
+		result = mtb_bmi270_read(&motion_sensor, &imu_data);
+		if (CY_RSLT_SUCCESS == result) {
+			float acc_x = (float)imu_data.sensor_data.acc.x / ACCEL_LSB_PER_G;
+			float acc_y = (float)imu_data.sensor_data.acc.y / ACCEL_LSB_PER_G;
+			float acc_z = (float)imu_data.sensor_data.acc.z / ACCEL_LSB_PER_G;
+			float gyr_x = (float)imu_data.sensor_data.gyr.x / GYRO_LSB_PER_DPS;
+			float gyr_y = (float)imu_data.sensor_data.gyr.y / GYRO_LSB_PER_DPS;
+			float gyr_z = (float)imu_data.sensor_data.gyr.z / GYRO_LSB_PER_DPS;
+			printf(ANSI_BOLD ANSI_GREEN
+				   "Accel" ANSI_RESET ANSI_GREEN
+				   " X: %7.3f  Y: %7.3f  Z: %7.3f g" ANSI_RESET "\r\n",
+				   (double)acc_x, (double)acc_y, (double)acc_z);
+			printf(ANSI_BOLD ANSI_MAGENTA
+				   "Gyro " ANSI_RESET ANSI_MAGENTA
+				   " X: %7.2f  Y: %7.2f  Z: %7.2f dps" ANSI_RESET "\r\n",
+				   (double)gyr_x, (double)gyr_y, (double)gyr_z);
+			if (current_screen == SCREEN_OVERVIEW) {
+				int ax = (int)(acc_x * 100.0f);
+				int ay = (int)(acc_y * 100.0f);
+				int az = (int)(acc_z * 100.0f);
+				snprintf(line_buf, sizeof(line_buf),
+						 "%c%d.%02d %c%d.%02d %c%d.%02d g",
+						 (ax < 0) ? '-' : ' ', abs(ax) / 100, abs(ax) % 100,
+						 (ay < 0) ? '-' : ' ', abs(ay) / 100, abs(ay) % 100,
+						 (az < 0) ? '-' : ' ', abs(az) / 100, abs(az) % 100);
+				ST7789_DrawString(34, 52, line_buf, COLOR_WHITE, COLOR_BLACK,
+								  1);
+				snprintf(line_buf, sizeof(line_buf), "%4d %4d %4d dps   ",
+						 (int)gyr_x, (int)gyr_y, (int)gyr_z);
+				ST7789_DrawString(34, 76, line_buf, COLOR_WHITE, COLOR_BLACK,
+								  1);
+			} else if (current_screen == SCREEN_LEVEL) {
+				update_level_view(acc_x, acc_y, acc_z);
+			}
+		} else {
+			printf(ANSI_RED "BMI270 read error!\r\n" ANSI_RESET);
+			if (current_screen == SCREEN_OVERVIEW) {
+				ST7789_DrawString(34, 52, "READ ERROR            ", COLOR_RED,
+								  COLOR_BLACK, 1);
+				ST7789_DrawString(34, 76, "READ ERROR            ", COLOR_RED,
+								  COLOR_BLACK, 1);
+			}
+		}
+		/* Poll SHT40 every ~1 second on Overview screen */
+		if (current_screen == SCREEN_OVERVIEW && (loop_count % 20U) == 0U) {
+			result = mtb_sht4x_measure_high_precision(
+				&i2c_controller_hal_obj, &sht_temp_milli, &sht_hum_milli);
+			if (CY_RSLT_SUCCESS == result) {
+				long t_whole = (long)(sht_temp_milli / 1000);
+				long t_frac = labs((long)(sht_temp_milli % 1000)) / 100L;
+				long h_whole = (long)(sht_hum_milli / 1000);
+				long h_frac = labs((long)(sht_hum_milli % 1000)) / 100L;
+				snprintf(line_buf, sizeof(line_buf),
+						 "%ld.%ld C   %ld.%ld %%RH      ", t_whole, t_frac,
+						 h_whole, h_frac);
+				ST7789_DrawString(34, 102, line_buf, COLOR_YELLOW, COLOR_BLACK,
+								  1);
+			}
+		}
+		loop_count++;
+		Cy_SysLib_Delay(50);
+	}
 }

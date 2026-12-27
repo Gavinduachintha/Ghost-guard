@@ -116,20 +116,20 @@ static const uint8_t font5x7[95][5] = {
 	{0x10, 0x08, 0x08, 0x10, 0x08}			  /* '~' */
 };
 
-static inline void spi_write_bytes(const uint8_t *buf, uint32_t len)
-{
-    for (uint32_t i = 0; i < len; i++) {
-        uint8_t b = buf[i];
-        for (uint8_t bit = 0; bit < 8; bit++) {
-            Cy_GPIO_Clr(P16_0_PORT, P16_0_PIN); /* SCL Low */
-            if (b & 0x80) Cy_GPIO_Set(P16_1_PORT, P16_1_PIN); /* SDA High */
-            else          Cy_GPIO_Clr(P16_1_PORT, P16_1_PIN); /* SDA Low */
-            Cy_GPIO_Set(P16_0_PORT, P16_0_PIN); /* SCL High (latch) */
-            b <<= 1;
-        }
-    }
+static inline void spi_write_bytes(const uint8_t *buf, uint32_t len) {
+	for (uint32_t i = 0; i < len; i++) {
+		uint8_t b = buf[i];
+		for (uint8_t bit = 0; bit < 8; bit++) {
+			Cy_GPIO_Clr(P16_0_PORT, P16_0_PIN); /* SCL Low */
+			if (b & 0x80)
+				Cy_GPIO_Set(P16_1_PORT, P16_1_PIN); /* SDA High */
+			else
+				Cy_GPIO_Clr(P16_1_PORT, P16_1_PIN); /* SDA Low */
+			Cy_GPIO_Set(P16_0_PORT, P16_0_PIN);		/* SCL High (latch) */
+			b <<= 1;
+		}
+	}
 }
-
 
 static void write_cmd(uint8_t cmd) {
 	Cy_GPIO_Clr(dev.dc_port, dev.dc_pin);
@@ -206,39 +206,48 @@ void ST7789_SetRotation(st7789_rotation_t rot) {
 	write_data(&madctl, 1);
 }
 
-void ST7789_Init(const st7789_cfg_t *cfg)
-{
-    dev = *cfg;
+void ST7789_Init(const st7789_cfg_t *cfg) {
+	dev = *cfg;
 
-    /* Force P16_0 (SCL) and P16_1 (SDA) to Strong Drive outputs */
-    Cy_GPIO_Pin_FastInit(P16_0_PORT, P16_0_PIN, CY_GPIO_DM_STRONG_IN_OFF, 1UL, HSIOM_SEL_GPIO);
-    Cy_GPIO_Pin_FastInit(P16_1_PORT, P16_1_PIN, CY_GPIO_DM_STRONG_IN_OFF, 1UL, HSIOM_SEL_GPIO);
+	/* Force P16_0 (SCL) and P16_1 (SDA) to Strong Drive outputs */
+	Cy_GPIO_Pin_FastInit(P16_0_PORT, P16_0_PIN, CY_GPIO_DM_STRONG_IN_OFF, 1UL,
+						 HSIOM_SEL_GPIO);
+	Cy_GPIO_Pin_FastInit(P16_1_PORT, P16_1_PIN, CY_GPIO_DM_STRONG_IN_OFF, 1UL,
+						 HSIOM_SEL_GPIO);
 
-    Cy_GPIO_Set(dev.cs_port, dev.cs_pin);
-    Cy_GPIO_Set(dev.dc_port, dev.dc_pin);
+	Cy_GPIO_Set(dev.cs_port, dev.cs_pin);
+	Cy_GPIO_Set(dev.dc_port, dev.dc_pin);
 
-    /* Hardware reset sequence */
-    Cy_GPIO_Set(dev.rst_port, dev.rst_pin); Cy_SysLib_Delay(10);
-    Cy_GPIO_Clr(dev.rst_port, dev.rst_pin); Cy_SysLib_Delay(20);
-    Cy_GPIO_Set(dev.rst_port, dev.rst_pin); Cy_SysLib_Delay(120);
+	/* Hardware reset sequence */
+	Cy_GPIO_Set(dev.rst_port, dev.rst_pin);
+	Cy_SysLib_Delay(10);
+	Cy_GPIO_Clr(dev.rst_port, dev.rst_pin);
+	Cy_SysLib_Delay(20);
+	Cy_GPIO_Set(dev.rst_port, dev.rst_pin);
+	Cy_SysLib_Delay(120);
 
-    write_cmd(CMD_SWRESET); Cy_SysLib_Delay(150);
-    write_cmd(CMD_SLPOUT);  Cy_SysLib_Delay(120);
+	write_cmd(CMD_SWRESET);
+	Cy_SysLib_Delay(150);
+	write_cmd(CMD_SLPOUT);
+	Cy_SysLib_Delay(120);
 
-    uint8_t colmod = 0x55;
-    write_cmd(CMD_COLMOD); write_data(&colmod, 1); Cy_SysLib_Delay(10);
+	uint8_t colmod = 0x55;
+	write_cmd(CMD_COLMOD);
+	write_data(&colmod, 1);
+	Cy_SysLib_Delay(10);
 
-    ST7789_SetRotation(ST7789_ROTATION_1);
-    write_cmd(CMD_INVON);  Cy_SysLib_Delay(10);
-    write_cmd(CMD_NORON);  Cy_SysLib_Delay(10);
-    write_cmd(CMD_DISPON); Cy_SysLib_Delay(50);
+	ST7789_SetRotation(ST7789_ROTATION_1);
+	write_cmd(CMD_INVON);
+	Cy_SysLib_Delay(10);
+	write_cmd(CMD_NORON);
+	Cy_SysLib_Delay(10);
+	write_cmd(CMD_DISPON);
+	Cy_SysLib_Delay(50);
 
-    ST7789_FillScreen(COLOR_RED); /* Solid bright RED test fill */
-    Cy_SysLib_Delay(500);
-    ST7789_FillScreen(COLOR_BLACK);
-    ST7789_SetBacklight(true);
+	
+	ST7789_FillScreen(COLOR_BLACK);
+	ST7789_SetBacklight(true);
 }
-
 
 void ST7789_FillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
 					 uint16_t color) {
@@ -341,4 +350,48 @@ void ST7789_PushPixels(uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2,
 		spi_write_bytes(buf, batch);
 	}
 	Cy_GPIO_Set(dev.cs_port, dev.cs_pin);
+}
+void ST7789_DrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1,
+					 uint16_t color) {
+	int16_t dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+	int16_t sx = (x0 < x1) ? 1 : -1;
+	int16_t dy = (y1 > y0) ? (y0 - y1) : (y1 - y0);
+	int16_t sy = (y0 < y1) ? 1 : -1;
+	int16_t err = dx + dy;
+
+	for (;;) {
+		if (x0 >= 0 && x0 < (int16_t)width && y0 >= 0 && y0 < (int16_t)height) {
+			ST7789_DrawPixel((uint16_t)x0, (uint16_t)y0, color);
+		}
+		if (x0 == x1 && y0 == y1)
+			break;
+		int16_t e2 = 2 * err;
+		if (e2 >= dy) {
+			err += dy;
+			x0 += sx;
+		}
+		if (e2 <= dx) {
+			err += dx;
+			y0 += sy;
+		}
+	}
+}
+
+void ST7789_DrawCircle(int16_t xm, int16_t ym, int16_t r, uint16_t color) {
+	int16_t x = -r, y = 0, err = 2 - 2 * r;
+	do {
+		ST7789_DrawPixel(xm - x, ym + y, color);
+		ST7789_DrawPixel(xm - y, ym - x, color);
+		ST7789_DrawPixel(xm + x, ym - y, color);
+		ST7789_DrawPixel(xm + y, ym + x, color);
+		int16_t e2 = err;
+		if (e2 <= y) {
+			err += ++y * 2 + 1;
+			if (-x == y && e2 <= x)
+				e2 = 0;
+		}
+		if (e2 > x) {
+			err += ++x * 2 + 1;
+		}
+	} while (x <= 0);
 }
