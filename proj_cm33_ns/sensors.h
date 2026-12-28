@@ -16,6 +16,7 @@ typedef struct {
     cy_rslt_t imu_err;
     float acc_x, acc_y, acc_z;
     float gyr_x, gyr_y, gyr_z;
+    uint32_t steps;
 
     bool env_ok;
     int32_t temp_milli;
