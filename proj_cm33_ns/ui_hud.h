@@ -6,6 +6,7 @@
 
 void UI_Init(void);
 bool UI_CheckButtonAndSwitch(void);
-void UI_Render(const sensor_state_t *state, bool env_updated);
+bool UI_IsDisplayOn(void);
+void UI_Render(const sensor_state_t *s, bool env_updated);
 
 #endif /* UI_HUD_H */

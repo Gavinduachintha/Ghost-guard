@@ -6,6 +6,12 @@
 #include <inttypes.h>
 #include <stdio.h>
 
+#ifndef CYBSP_USER_BTN1_PORT
+#define CYBSP_USER_BTN1_PORT CYBSP_USER_BTN_PORT
+#define CYBSP_USER_BTN1_PIN  CYBSP_USER_BTN_PIN
+#define CYBSP_USER_BTN1_IRQ  CYBSP_USER_BTN_IRQ
+#endif
+
 #define ANSI_RESET   "\033[0m"
 #define ANSI_BOLD    "\033[1m"
 #define ANSI_RED     "\033[31m"
@@ -14,6 +20,25 @@
 #define ANSI_MAGENTA "\033[35m"
 #define ANSI_CYAN    "\033[36m"
 #define ANSI_CLEAR   "\033[2J\033[H"
+
+static void user_btn_isr(void) {
+    Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
+    NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+}
+
+static void init_button_wakeup_irq(void) {
+    Cy_GPIO_SetInterruptEdge(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, CY_GPIO_INTR_FALLING);
+    Cy_GPIO_SetInterruptMask(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, 1UL);
+    Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
+
+    const cy_stc_sysint_t btn_irq_cfg = {
+        .intrSrc = CYBSP_USER_BTN1_IRQ,
+        .intrPriority = 3UL
+    };
+    Cy_SysInt_Init(&btn_irq_cfg, user_btn_isr);
+    NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+    NVIC_EnableIRQ(CYBSP_USER_BTN1_IRQ);
+}
 
 static void print_uart_telemetry(const sensor_state_t *s) {
     printf(ANSI_CLEAR);
@@ -43,14 +68,31 @@ int main(void) {
     if (CY_RSLT_SUCCESS != cybsp_init()) CY_ASSERT(0);
     __enable_irq();
     init_retarget_io();
+    init_button_wakeup_irq();
 
-	Sensors_Init();
+    Sensors_Init();
     UI_Init();
-    
 
     for (;;) {
         if (UI_CheckButtonAndSwitch()) {
             loop_count = 0;
+        }
+
+        /* Enter System Deep Sleep when display is turned off */
+        if (!UI_IsDisplayOn()) {
+            printf("\r\n[SYS] Entering Deep Sleep... Press USER BTN1 to wake.\r\n");
+            while (!Cy_SCB_IsTxComplete(CYBSP_DEBUG_UART_HW)) {
+            }
+
+            /* Wait for button release from the 1-second long press */
+            while (Cy_GPIO_Read(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN) == 0UL) {
+                Cy_SysLib_Delay(10);
+            }
+            Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
+            NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+
+            Cy_SysPm_CpuEnterDeepSleep(CY_SYSPM_WAIT_FOR_INTERRUPT);
+            continue;
         }
 
         bool poll_env = ((loop_count % 20U) == 0U);
