@@ -35,7 +35,7 @@ typedef enum {
 static cy_stc_scb_spi_context_t tft_spi_ctx;
 static ui_screen_t current_screen = SCREEN_HOME;
 static bool display_on = true;
-static bool clock_synced = false; /* Set true later when Wi-Fi SNTP syncs */
+static bool clock_synced = false;
 
 static int8_t last_drawn_sec = -1;
 static int8_t last_drawn_min = -1;
@@ -49,7 +49,7 @@ static int16_t prev_bx = DIAL_CX;
 static int16_t prev_by = DIAL_CY;
 
 /* =========================================================
- * HARDWARE RTC HELPERS (KEEPS COUNTING DURING DEEP SLEEP)
+ * HARDWARE RTC HELPERS
  * ========================================================= */
 static uint8_t calc_weekday_1_to_7(uint16_t y, uint8_t m, uint8_t d) {
 	static const uint8_t t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
@@ -148,7 +148,7 @@ static void draw_home_template(void) {
 	/* Subtle accent divider above bottom quick-glance bar */
 	ST7789_FillRect(12, 108, 216, 1, COLOR_GRAY);
 
-	/* Page indicator dots (4 screens: [o . . .]) */
+	/* Page indicator dots */
 	ST7789_FillRect(104, 128, 8, 3, COLOR_CYAN);
 	ST7789_FillRect(115, 128, 4, 3, COLOR_GRAY);
 	ST7789_FillRect(122, 128, 4, 3, COLOR_GRAY);
@@ -267,8 +267,6 @@ bool UI_IsDisplayOn(void) { return display_on; }
 
 /* =========================================================
  * POLARITY-SAFE BUTTON NAVIGATION & DEEP SLEEP WAKE
- * Short press (< 1s): Switch screens (Home -> Overview -> Compass -> Level)
- * Long press (>= 1s): Turn display off and enter Deep Sleep
  * ========================================================= */
 bool UI_CheckButtonAndSwitch(void) {
 	if (!display_on) {
@@ -307,184 +305,220 @@ bool UI_CheckButtonAndSwitch(void) {
 /* =========================================================
 • HOME / LOCK SCREEN RENDERER (HARDWARE RTC DRIVEN)
 • ========================================================= */
+/* =========================================================
+ * HOME / LOCK SCREEN RENDERER (HARDWARE RTC DRIVEN)
+ * ========================================================= */
 static void render_home(const sensor_state_t *s) {
-	static const char *wdays[8] = {"---", "SUN", "MON", "TUE",
-								   "WED", "THU", "FRI", "SAT"};
-	static const char *mnames[13] = {"---", "JAN", "FEB", "MAR", "APR",
-									 "MAY", "JUN", "JUL", "AUG", "SEP",
-									 "OCT", "NOV", "DEC"};
-	char buf[32];
-	cy_stc_rtc_config_t now = {0};
-	Cy_RTC_GetDateAndTime(
-		&now); /* Redraw large HH:MM and Date only when the minute changes */
-	if ((int8_t)now.min != last_drawn_min) {
-		last_drawn_min = (int8_t)now.min;
-		snprintf(buf, sizeof(buf), "%02lu:%02lu", (unsigned long)now.hour,
-				 (unsigned long)now.min);
-		ST7789_DrawString(38, 34, buf, COLOR_WHITE, COLOR_BLACK, 4);
-		uint32_t wd =
-			(now.dayOfWeek >= 1U && now.dayOfWeek <= 7U) ? now.dayOfWeek : 0U;
-		uint32_t mo = (now.month >= 1U && now.month <= 12U) ? now.month : 0U;
-		snprintf(buf, sizeof(buf), "%s, %s %02lu 20%02lu", wdays[wd],
-				 mnames[mo], (unsigned long)now.date, (unsigned long)now.year);
-		ST7789_DrawString(69, 76, buf, COLOR_CYAN, COLOR_BLACK, 1);
-	} /* Update :SS seconds and blinking colon once per second */
-	if ((int8_t)now.sec != last_drawn_sec) {
-		last_drawn_sec = (int8_t)now.sec;
-		char colon[2] = {((now.sec % 2U) == 0U) ? ':' : ' ', '\0'};
-		ST7789_DrawString(86, 34, colon, COLOR_CYAN, COLOR_BLACK, 4);
-		snprintf(buf, sizeof(buf), ":%02lu", (unsigned long)now.sec);
-		ST7789_DrawString(
-			164, 50, buf, COLOR_GRAY, COLOR_BLACK,
-			2); /* Bottom Lock-Screen Quick Glance (Temp + Compass Heading) */
-		if (s->env_ok) {
-			long temp = s->temp_milli;
-			snprintf(buf, sizeof(buf), "%ld.%01ldC", temp / 1000,
-					 labs(temp % 1000) / 100);
-			ST7789_DrawString(14, 114, buf, COLOR_YELLOW, COLOR_BLACK, 1);
-		} else {
-			ST7789_DrawString(14, 114, "--.-C", COLOR_GRAY, COLOR_BLACK, 1);
-		}
-		if (s->mag_ok) {
-			int hdg = ((int)(s->heading_deg + 0.5f)) % 360;
-			if (hdg < 0) {
-				hdg += 360;
-			}
-			snprintf(buf, sizeof(buf), "%03d%s", hdg,
-					 heading_to_cardinal(s->heading_deg));
-			ST7789_DrawString(188, 114, buf, COLOR_GREEN, COLOR_BLACK, 1);
-		} else {
-			ST7789_DrawString(188, 114, "---", COLOR_GRAY, COLOR_BLACK, 1);
-		}
-	}
+    static const char *wdays[8] = {"---", "SUN", "MON", "TUE",
+                                   "WED", "THU", "FRI", "SAT"};
+    static const char *mnames[13] = {"---", "JAN", "FEB", "MAR", "APR",
+                                     "MAY", "JUN", "JUL", "AUG", "SEP",
+                                     "OCT", "NOV", "DEC"};
+    char buf[32];
+    cy_stc_rtc_config_t now = {0};
+    Cy_RTC_GetDateAndTime(&now);
+
+    /* Redraw large HH:MM and Date only when the minute changes */
+    if ((int8_t)now.min != last_drawn_min) {
+        last_drawn_min = (int8_t)now.min;
+        snprintf(buf, sizeof(buf), "%02lu:%02lu", (unsigned long)now.hour,
+                 (unsigned long)now.min);
+        ST7789_DrawString(38, 34, buf, COLOR_WHITE, COLOR_BLACK, 4);
+
+        uint32_t wd =
+            (now.dayOfWeek >= 1U && now.dayOfWeek <= 7U) ? now.dayOfWeek : 0U;
+        uint32_t mo = (now.month >= 1U && now.month <= 12U) ? now.month : 0U;
+        snprintf(buf, sizeof(buf), "%s, %s %02lu 20%02lu", wdays[wd],
+                 mnames[mo], (unsigned long)now.date, (unsigned long)now.year);
+        ST7789_DrawString(69, 76, buf, COLOR_CYAN, COLOR_BLACK, 1);
+    }
+
+    /* Update :SS seconds and blinking colon once per second */
+    if ((int8_t)now.sec != last_drawn_sec) {
+        last_drawn_sec = (int8_t)now.sec;
+        char colon[2] = {((now.sec % 2U) == 0U) ? ':' : ' ', '\0'};
+        ST7789_DrawString(86, 34, colon, COLOR_CYAN, COLOR_BLACK, 4);
+
+        snprintf(buf, sizeof(buf), ":%02lu", (unsigned long)now.sec);
+        ST7789_DrawString(164, 50, buf, COLOR_GRAY, COLOR_BLACK, 2);
+
+        /* Bottom Lock-Screen Quick Glance (Temp + Steps + Compass Heading) */
+        if (s->env_ok) {
+            long temp = s->temp_milli;
+            snprintf(buf, sizeof(buf), "%ld.%01ldC", temp / 1000,
+                     labs(temp % 1000) / 100);
+            ST7789_DrawString(14, 114, buf, COLOR_YELLOW, COLOR_BLACK, 1);
+        } else {
+            ST7789_DrawString(14, 114, "--.-C", COLOR_GRAY, COLOR_BLACK, 1);
+        }
+
+        if (s->imu_ok) {
+            snprintf(buf, sizeof(buf), "STP:%5lu", (unsigned long)s->steps);
+            ST7789_DrawString(86, 114, buf, COLOR_CYAN, COLOR_BLACK, 1);
+        } else {
+            ST7789_DrawString(86, 114, "STP:  ---", COLOR_GRAY, COLOR_BLACK, 1);
+        }
+
+        if (s->mag_ok) {
+            int hdg = ((int)(s->heading_deg + 0.5f)) % 360;
+            if (hdg < 0) {
+                hdg += 360;
+            }
+            snprintf(buf, sizeof(buf), "%03d%s", hdg,
+                     heading_to_cardinal(s->heading_deg));
+            ST7789_DrawString(188, 114, buf, COLOR_GREEN, COLOR_BLACK, 1);
+        } else {
+            ST7789_DrawString(188, 114, "---", COLOR_GRAY, COLOR_BLACK, 1);
+        }
+    }
 }
+
 /* =========================================================
-• OVERVIEW RENDERER
-• ========================================================= */
+ * OVERVIEW RENDERER
+ * ========================================================= */
 static void render_overview(const sensor_state_t *s, bool env_updated) {
-	char buf[40]; /* MAGNETOMETER */
-	if (s->mag_ok) {
-		snprintf(buf, sizeof(buf), "%6.1f uT", s->mag_x);
-		ST7789_DrawString(25, 43, buf, COLOR_WHITE, COLOR_BLACK, 1);
-		snprintf(buf, sizeof(buf), "%6.1f uT", s->mag_y);
-		ST7789_DrawString(25, 55, buf, COLOR_WHITE, COLOR_BLACK, 1);
-		snprintf(buf, sizeof(buf), "%6.1f uT", s->mag_z);
-		ST7789_DrawString(25, 67, buf, COLOR_WHITE, COLOR_BLACK, 1);
-	} else {
-		ST7789_DrawString(25, 43, "READ ERROR", COLOR_RED, COLOR_BLACK, 1);
-		ST7789_DrawString(25, 55, "READ ERROR", COLOR_RED, COLOR_BLACK, 1);
-		ST7789_DrawString(25, 67, "READ ERROR", COLOR_RED, COLOR_BLACK, 1);
-	} /* IMU */
-	if (s->imu_ok) {
-		snprintf(buf, sizeof(buf), "%+.2fg", s->acc_x);
-		ST7789_DrawString(165, 43, buf, COLOR_WHITE, COLOR_BLACK, 1);
-		float gyr_mag = sqrtf(s->gyr_x * s->gyr_x + s->gyr_y * s->gyr_y +
-							  s->gyr_z * s->gyr_z);
-		snprintf(buf, sizeof(buf), "%.1f dps", gyr_mag);
-		ST7789_DrawString(165, 57, buf, COLOR_WHITE, COLOR_BLACK, 1);
-	} else {
-		ST7789_DrawString(165, 43, "ERROR", COLOR_RED, COLOR_BLACK, 1);
-		ST7789_DrawString(165, 57, "ERROR", COLOR_RED, COLOR_BLACK, 1);
-	} /* ENVIRONMENT */
-	if (env_updated) {
-		if (s->env_ok) {
-			long temp = s->temp_milli;
-			long hum = s->hum_milli;
-			snprintf(buf, sizeof(buf), "T: %ld.%02ld C", temp / 1000,
-					 labs(temp % 1000) / 10);
-			ST7789_DrawString(5, 103, buf, COLOR_YELLOW, COLOR_BLACK, 1);
-			snprintf(buf, sizeof(buf), "RH: %ld.%02ld%%", hum / 1000,
-					 labs(hum % 1000) / 10);
-			ST7789_DrawString(128, 103, buf, COLOR_YELLOW, COLOR_BLACK, 1);
-		} else {
-			ST7789_DrawString(5, 103, "ENV: ERROR", COLOR_RED, COLOR_BLACK, 1);
-			ST7789_DrawString(128, 103, "RH: --", COLOR_RED, COLOR_BLACK, 1);
-		}
-	}
+    char buf[40];
+
+    /* MAGNETOMETER */
+    if (s->mag_ok) {
+        snprintf(buf, sizeof(buf), "%6.1f uT", s->mag_x);
+        ST7789_DrawString(25, 43, buf, COLOR_WHITE, COLOR_BLACK, 1);
+        snprintf(buf, sizeof(buf), "%6.1f uT", s->mag_y);
+        ST7789_DrawString(25, 55, buf, COLOR_WHITE, COLOR_BLACK, 1);
+        snprintf(buf, sizeof(buf), "%6.1f uT", s->mag_z);
+        ST7789_DrawString(25, 67, buf, COLOR_WHITE, COLOR_BLACK, 1);
+    } else {
+        ST7789_DrawString(25, 43, "READ ERROR", COLOR_RED, COLOR_BLACK, 1);
+        ST7789_DrawString(25, 55, "READ ERROR", COLOR_RED, COLOR_BLACK, 1);
+        ST7789_DrawString(25, 67, "READ ERROR", COLOR_RED, COLOR_BLACK, 1);
+    }
+
+    /* IMU */
+    if (s->imu_ok) {
+        snprintf(buf, sizeof(buf), "%+.2fg", s->acc_x);
+        ST7789_DrawString(165, 43, buf, COLOR_WHITE, COLOR_BLACK, 1);
+        float gyr_mag = sqrtf(s->gyr_x * s->gyr_x + s->gyr_y * s->gyr_y +
+                              s->gyr_z * s->gyr_z);
+        snprintf(buf, sizeof(buf), "%.1f dps", gyr_mag);
+        ST7789_DrawString(165, 57, buf, COLOR_WHITE, COLOR_BLACK, 1);
+    } else {
+        ST7789_DrawString(165, 43, "ERROR", COLOR_RED, COLOR_BLACK, 1);
+        ST7789_DrawString(165, 57, "ERROR", COLOR_RED, COLOR_BLACK, 1);
+    }
+
+    /* ENVIRONMENT */
+    if (env_updated) {
+        if (s->env_ok) {
+            long temp = s->temp_milli;
+            long hum = s->hum_milli;
+            snprintf(buf, sizeof(buf), "T: %ld.%02ld C", temp / 1000,
+                     labs(temp % 1000) / 10);
+            ST7789_DrawString(5, 103, buf, COLOR_YELLOW, COLOR_BLACK, 1);
+            snprintf(buf, sizeof(buf), "RH: %ld.%02ld%%", hum / 1000,
+                     labs(hum % 1000) / 10);
+            ST7789_DrawString(128, 103, buf, COLOR_YELLOW, COLOR_BLACK, 1);
+        } else {
+            ST7789_DrawString(5, 103, "ENV: ERROR", COLOR_RED, COLOR_BLACK, 1);
+            ST7789_DrawString(128, 103, "RH: --", COLOR_RED, COLOR_BLACK, 1);
+        }
+    }
 }
+
 /* =========================================================
-• COMPASS RENDERER
-• ========================================================= */
+ * COMPASS RENDERER
+ * ========================================================= */
 static void render_compass(float heading_deg) {
-	char buf[24];
-	int hdg10 = (int)(heading_deg * 10.0f + 0.5f) % 3600;
-	if (hdg10 < 0) {
-		hdg10 += 3600;
-	}
-	snprintf(buf, sizeof(buf), "%3d.%d", hdg10 / 10, hdg10 % 10);
-	ST7789_DrawString(6, 44, buf, COLOR_YELLOW, COLOR_BLACK, 2);
-	ST7789_DrawString(6, 88, heading_to_cardinal(heading_deg), COLOR_WHITE,
-					  COLOR_BLACK, 2); /* Erase previous needle */
-	ST7789_DrawLine(DIAL_CX, DIAL_CY, prev_nx, prev_ny, COLOR_BLACK);
-	ST7789_DrawLine(DIAL_CX, DIAL_CY, prev_sx, prev_sy,
-					COLOR_BLACK); /* Calculate new needle position */
-	float rad = heading_deg * DEG_TO_RAD;
-	int16_t nx = DIAL_CX + (int16_t)(sinf(rad) * NEEDLE_LEN);
-	int16_t ny = DIAL_CY - (int16_t)(cosf(rad) * NEEDLE_LEN);
-	int16_t sx = DIAL_CX - (int16_t)(sinf(rad) * (NEEDLE_LEN / 2));
-	int16_t sy = DIAL_CY + (int16_t)(cosf(rad) * (NEEDLE_LEN / 2));
-	ST7789_DrawLine(DIAL_CX, DIAL_CY, nx, ny, COLOR_RED);
-	ST7789_DrawLine(DIAL_CX, DIAL_CY, sx, sy, COLOR_WHITE);
-	ST7789_FillRect(DIAL_CX - 2, DIAL_CY - 2, 5, 5, COLOR_YELLOW);
-	prev_nx = nx;
-	prev_ny = ny;
-	prev_sx = sx;
-	prev_sy = sy;
+    char buf[24];
+    int hdg10 = (int)(heading_deg * 10.0f + 0.5f) % 3600;
+    if (hdg10 < 0) {
+        hdg10 += 3600;
+    }
+    snprintf(buf, sizeof(buf), "%3d.%d", hdg10 / 10, hdg10 % 10);
+    ST7789_DrawString(6, 44, buf, COLOR_YELLOW, COLOR_BLACK, 2);
+    ST7789_DrawString(6, 88, heading_to_cardinal(heading_deg), COLOR_WHITE,
+                      COLOR_BLACK, 2);
+
+    /* Erase previous needle */
+    ST7789_DrawLine(DIAL_CX, DIAL_CY, prev_nx, prev_ny, COLOR_BLACK);
+    ST7789_DrawLine(DIAL_CX, DIAL_CY, prev_sx, prev_sy, COLOR_BLACK);
+
+    /* Calculate new needle position */
+    float rad = heading_deg * DEG_TO_RAD;
+    int16_t nx = DIAL_CX + (int16_t)(sinf(rad) * NEEDLE_LEN);
+    int16_t ny = DIAL_CY - (int16_t)(cosf(rad) * NEEDLE_LEN);
+    int16_t sx = DIAL_CX - (int16_t)(sinf(rad) * (NEEDLE_LEN / 2));
+    int16_t sy = DIAL_CY + (int16_t)(cosf(rad) * (NEEDLE_LEN / 2));
+
+    ST7789_DrawLine(DIAL_CX, DIAL_CY, nx, ny, COLOR_RED);
+    ST7789_DrawLine(DIAL_CX, DIAL_CY, sx, sy, COLOR_WHITE);
+    ST7789_FillRect(DIAL_CX - 2, DIAL_CY - 2, 5, 5, COLOR_YELLOW);
+
+    prev_nx = nx;
+    prev_ny = ny;
+    prev_sx = sx;
+    prev_sy = sy;
 }
+
 /* =========================================================
-• BUBBLE LEVEL RENDERER
-• ========================================================= */
+ * BUBBLE LEVEL RENDERER
+ * ========================================================= */
 static void render_level(float acc_x, float acc_y, float acc_z) {
-	char buf[24];
-	float roll = atan2f(acc_y, acc_z) * RAD_TO_DEG;
-	float pitch =
-		atan2f(-acc_x, sqrtf(acc_y * acc_y + acc_z * acc_z)) * RAD_TO_DEG;
-	int r10 = (int)(roll * 10.0f);
-	int p10 = (int)(pitch * 10.0f);
-	snprintf(buf, sizeof(buf), "%c%2d.%d", (r10 < 0) ? '-' : '+', abs(r10) / 10,
-			 abs(r10) % 10);
-	ST7789_DrawString(6, 46, buf, COLOR_WHITE, COLOR_BLACK, 2);
-	snprintf(buf, sizeof(buf), "%c%2d.%d", (p10 < 0) ? '-' : '+', abs(p10) / 10,
-			 abs(p10) % 10);
-	ST7789_DrawString(6, 88, buf, COLOR_WHITE, COLOR_BLACK,
-					  2); /* Restore reference graphics */
-	ST7789_FillRect(prev_bx - 4, prev_by - 4, 9, 9, COLOR_BLACK);
-	ST7789_DrawLine(DIAL_CX - DIAL_R, DIAL_CY, DIAL_CX + DIAL_R, DIAL_CY,
-					COLOR_GRAY);
-	ST7789_DrawLine(DIAL_CX, DIAL_CY - DIAL_R, DIAL_CX, DIAL_CY + DIAL_R,
-					COLOR_GRAY);
-	ST7789_DrawCircle(DIAL_CX, DIAL_CY, 12,
-					  COLOR_GRAY); /* Calculate bubble position */
-	int16_t bx = DIAL_CX + (int16_t)(roll * (36.0f / 45.0f));
-	int16_t by = DIAL_CY + (int16_t)(pitch * (36.0f / 45.0f));
-	if (bx < DIAL_CX - 36)
-		bx = DIAL_CX - 36;
-	if (bx > DIAL_CX + 36)
-		bx = DIAL_CX + 36;
-	if (by < DIAL_CY - 36)
-		by = DIAL_CY - 36;
-	if (by > DIAL_CY + 36)
-		by = DIAL_CY + 36;
-	uint16_t color = (fabsf(roll) < 2.0f && fabsf(pitch) < 2.0f) ? COLOR_GREEN
-																 : COLOR_YELLOW;
-	ST7789_FillRect(bx - 4, by - 4, 9, 9, color);
-	prev_bx = bx;
-	prev_by = by;
+    char buf[24];
+    float roll = atan2f(acc_y, acc_z) * RAD_TO_DEG;
+    float pitch =
+        atan2f(-acc_x, sqrtf(acc_y * acc_y + acc_z * acc_z)) * RAD_TO_DEG;
+    int r10 = (int)(roll * 10.0f);
+    int p10 = (int)(pitch * 10.0f);
+
+    snprintf(buf, sizeof(buf), "%c%2d.%d", (r10 < 0) ? '-' : '+', abs(r10) / 10,
+             abs(r10) % 10);
+    ST7789_DrawString(6, 46, buf, COLOR_WHITE, COLOR_BLACK, 2);
+    snprintf(buf, sizeof(buf), "%c%2d.%d", (p10 < 0) ? '-' : '+', abs(p10) / 10,
+             abs(p10) % 10);
+    ST7789_DrawString(6, 88, buf, COLOR_WHITE, COLOR_BLACK, 2);
+
+    /* Restore reference graphics */
+    ST7789_FillRect(prev_bx - 4, prev_by - 4, 9, 9, COLOR_BLACK);
+    ST7789_DrawLine(DIAL_CX - DIAL_R, DIAL_CY, DIAL_CX + DIAL_R, DIAL_CY,
+                    COLOR_GRAY);
+    ST7789_DrawLine(DIAL_CX, DIAL_CY - DIAL_R, DIAL_CX, DIAL_CY + DIAL_R,
+                    COLOR_GRAY);
+    ST7789_DrawCircle(DIAL_CX, DIAL_CY, 12, COLOR_GRAY);
+
+    /* Calculate bubble position */
+    int16_t bx = DIAL_CX + (int16_t)(roll * (36.0f / 45.0f));
+    int16_t by = DIAL_CY + (int16_t)(pitch * (36.0f / 45.0f));
+    if (bx < DIAL_CX - 36)
+        bx = DIAL_CX - 36;
+    if (bx > DIAL_CX + 36)
+        bx = DIAL_CX + 36;
+    if (by < DIAL_CY - 36)
+        by = DIAL_CY - 36;
+    if (by > DIAL_CY + 36)
+        by = DIAL_CY + 36;
+
+    uint16_t color = (fabsf(roll) < 2.0f && fabsf(pitch) < 2.0f) ? COLOR_GREEN
+                                                                 : COLOR_YELLOW;
+    ST7789_FillRect(bx - 4, by - 4, 9, 9, color);
+
+    prev_bx = bx;
+    prev_by = by;
 }
+
 /* =========================================================
-• MAIN UI RENDERER
-• ========================================================= */
+ * MAIN UI RENDERER
+ * ========================================================= */
 void UI_Render(const sensor_state_t *s, bool env_updated) {
-	if (s == NULL || !display_on) {
-		return;
-	}
-	if (current_screen == SCREEN_HOME) {
-		render_home(s);
-	} else if (current_screen == SCREEN_OVERVIEW) {
-		render_overview(s, env_updated);
-	} else if (current_screen == SCREEN_COMPASS && s->mag_ok) {
-		render_compass(s->heading_deg);
-	} else if (current_screen == SCREEN_LEVEL && s->imu_ok) {
-		render_level(s->acc_x, s->acc_y, s->acc_z);
-	}
+    if (s == NULL || !display_on) {
+        return;
+    }
+    if (current_screen == SCREEN_HOME) {
+        render_home(s);
+    } else if (current_screen == SCREEN_OVERVIEW) {
+        render_overview(s, env_updated);
+    } else if (current_screen == SCREEN_COMPASS && s->mag_ok) {
+        render_compass(s->heading_deg);
+    } else if (current_screen == SCREEN_LEVEL && s->imu_ok) {
+        render_level(s->acc_x, s->acc_y, s->acc_z);
+    }
 }
