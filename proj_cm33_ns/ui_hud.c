@@ -1,5 +1,7 @@
 #include "ui_hud.h"
+#include "cy_rtc.h"
 #include "cybsp.h"
+#include "cycfg.h"
 #include "st7789v.h"
 #include <math.h>
 #include <stdbool.h>
@@ -30,30 +32,11 @@ typedef enum {
 	SCREEN_COUNT = 4
 } ui_screen_t;
 
-typedef struct {
-	uint16_t year;
-	uint8_t month; /* 1..12 */
-	uint8_t day;   /* 1..31 */
-	uint8_t wday;  /* 0=Sun..6=Sat */
-	uint8_t hour;  /* 0..23 */
-	uint8_t min;   /* 0..59 */
-	uint8_t sec;   /* 0..59 */
-	bool synced;   /* Set true later when Wi-Fi SNTP syncs */
-} hud_clock_t;
-
 static cy_stc_scb_spi_context_t tft_spi_ctx;
 static ui_screen_t current_screen = SCREEN_HOME;
 static bool display_on = true;
+static bool clock_synced = false; /* Set true later when Wi-Fi SNTP syncs */
 
-/* Software clock state (seeded at compile time until Wi-Fi SNTP is added) */
-static hud_clock_t sys_clock = {.year = 2026,
-								.month = 12,
-								.day = 28,
-								.wday = 1,
-								.hour = 6,
-								.min = 50,
-								.sec = 0,
-								.synced = false};
 static int8_t last_drawn_sec = -1;
 static int8_t last_drawn_min = -1;
 
@@ -66,82 +49,54 @@ static int16_t prev_bx = DIAL_CX;
 static int16_t prev_by = DIAL_CY;
 
 /* =========================================================
- * TIME & DATE HELPERS
+ * HARDWARE RTC HELPERS (KEEPS COUNTING DURING DEEP SLEEP)
  * ========================================================= */
-static uint8_t calc_weekday(uint16_t y, uint8_t m, uint8_t d) {
+static uint8_t calc_weekday_1_to_7(uint16_t y, uint8_t m, uint8_t d) {
 	static const uint8_t t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
 	if (m < 3) {
 		y -= 1;
 	}
-	return (uint8_t)((y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7);
+	return (uint8_t)(((y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7) + 1);
 }
 
-static uint8_t days_in_month(uint16_t y, uint8_t m) {
-	static const uint8_t dim[12] = {31, 28, 31, 30, 31, 30,
-									31, 31, 30, 31, 30, 31};
-	if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || (y % 400 == 0))) {
-		return 29;
-	}
-	return dim[(m - 1) % 12];
-}
+static void hw_rtc_init_and_seed(void) {
+#ifdef CYBSP_RTC_HW
+	Cy_RTC_Init(&CYBSP_RTC_config);
+#endif
 
-static void clock_seed_from_compile_time(void) {
-	static const char *months = "JanFebMarAprMayJunJulAugSepOctNovDec";
-	char m_str[4] = {0};
-	int d = 1, y = 2026, hh = 0, mm = 0, ss = 0;
+	cy_stc_rtc_config_t rtc_time = {0};
+	Cy_RTC_GetDateAndTime(&rtc_time);
 
-	if (sscanf(__DATE__, "%3s %d %d", m_str, &d, &y) == 3) {
-		const char *p = strstr(months, m_str);
-		if (p != NULL) {
-			sys_clock.month = (uint8_t)((p - months) / 3 + 1);
-		}
-		sys_clock.day = (uint8_t)d;
-		sys_clock.year = (uint16_t)y;
-	}
-	if (sscanf(__TIME__, "%d:%d:%d", &hh, &mm, &ss) == 3) {
-		sys_clock.hour = (uint8_t)hh;
-		sys_clock.min = (uint8_t)mm;
-		sys_clock.sec = (uint8_t)ss;
-	}
-	sys_clock.wday =
-		calc_weekday(sys_clock.year, sys_clock.month, sys_clock.day);
-}
+	/* Seed from compile time if RTC has default year (24) */
+	if (rtc_time.year < 25U) {
+		static const char *months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+		char m_str[4] = {0};
+		int d = 28, y = 2026, hh = 7, mm = 15, ss = 0;
 
-static void clock_advance_seconds(uint32_t elapsed_sec) {
-	while (elapsed_sec > 0) {
-		elapsed_sec--;
-		sys_clock.sec++;
-		if (sys_clock.sec >= 60) {
-			sys_clock.sec = 0;
-			sys_clock.min++;
-			if (sys_clock.min >= 60) {
-				sys_clock.min = 0;
-				sys_clock.hour++;
-				if (sys_clock.hour >= 24) {
-					sys_clock.hour = 0;
-					sys_clock.wday = (uint8_t)((sys_clock.wday + 1) % 7);
-					sys_clock.day++;
-					if (sys_clock.day >
-						days_in_month(sys_clock.year, sys_clock.month)) {
-						sys_clock.day = 1;
-						sys_clock.month++;
-						if (sys_clock.month > 12) {
-							sys_clock.month = 1;
-							sys_clock.year++;
-						}
-					}
-				}
+		uint8_t mon = 12U;
+		if (sscanf(__DATE__, "%3s %d %d", m_str, &d, &y) == 3) {
+			const char *p = strstr(months, m_str);
+			if (p != NULL) {
+				mon = (uint8_t)((p - months) / 3 + 1);
 			}
 		}
-	}
-}
+		sscanf(__TIME__, "%d:%d:%d", &hh, &mm, &ss);
 
-static void clock_tick(void) {
-	static uint8_t sub_ticks = 0;
-	sub_ticks++;
-	if (sub_ticks >= 20U) {
-		sub_ticks = 0;
-		clock_advance_seconds(1U);
+		rtc_time.sec = (uint32_t)ss;
+		rtc_time.min = (uint32_t)mm;
+		rtc_time.hour = (uint32_t)hh;
+		rtc_time.hrFormat = CY_RTC_24_HOURS;
+		rtc_time.dayOfWeek = calc_weekday_1_to_7((uint16_t)y, mon, (uint8_t)d);
+		rtc_time.date = (uint32_t)d;
+		rtc_time.month = (uint32_t)mon;
+		rtc_time.year = (uint32_t)(y % 100);
+
+		for (uint8_t retry = 0; retry < 10U; retry++) {
+			if (Cy_RTC_SetDateAndTime(&rtc_time) == CY_RTC_SUCCESS) {
+				break;
+			}
+			Cy_SysLib_Delay(10);
+		}
 	}
 }
 
@@ -187,9 +142,8 @@ static void draw_home_template(void) {
 	/* Top Phone Status Bar */
 	ST7789_FillRect(0, 0, 240, 16, COLOR_BLUE);
 	ST7789_DrawString(6, 4, "GHOSTGUARD", COLOR_WHITE, COLOR_BLUE, 1);
-	ST7789_DrawString(166, 4, sys_clock.synced ? "WIFI: NTP" : "CLK: LOC",
-					  sys_clock.synced ? COLOR_GREEN : COLOR_YELLOW, COLOR_BLUE,
-					  1);
+	ST7789_DrawString(166, 4, clock_synced ? "WIFI: NTP" : "RTC: BAK",
+					  clock_synced ? COLOR_GREEN : COLOR_YELLOW, COLOR_BLUE, 1);
 
 	/* Subtle accent divider above bottom quick-glance bar */
 	ST7789_FillRect(12, 108, 216, 1, COLOR_GRAY);
@@ -302,7 +256,7 @@ void UI_Init(void) {
 		.blk_port = P16_6_PORT,
 		.blk_pin = P16_6_PIN,
 	};
-	clock_seed_from_compile_time();
+	hw_rtc_init_and_seed();
 	ST7789_Init(&lcd_cfg);
 	display_on = true;
 	draw_welcome_screen();
@@ -312,10 +266,10 @@ void UI_Init(void) {
 bool UI_IsDisplayOn(void) { return display_on; }
 
 /* =========================================================
-• POLARITY-SAFE BUTTON NAVIGATION & DEEP SLEEP WAKE
-• Short press (< 1s): Switch screens (Home -> Overview -> Compass -> Level)
-• Long press (>= 1s): Turn display off and enter Deep Sleep
-• ========================================================= */
+ * POLARITY-SAFE BUTTON NAVIGATION & DEEP SLEEP WAKE
+ * Short press (< 1s): Switch screens (Home -> Overview -> Compass -> Level)
+ * Long press (>= 1s): Turn display off and enter Deep Sleep
+ * ========================================================= */
 bool UI_CheckButtonAndSwitch(void) {
 	if (!display_on) {
 		display_on = true;
@@ -351,28 +305,35 @@ bool UI_CheckButtonAndSwitch(void) {
 	return true;
 }
 /* =========================================================
-• HOME / LOCK SCREEN RENDERER
+• HOME / LOCK SCREEN RENDERER (HARDWARE RTC DRIVEN)
 • ========================================================= */
 static void render_home(const sensor_state_t *s) {
-	static const char *wdays[7] = {"SUN", "MON", "TUE", "WED",
-								   "THU", "FRI", "SAT"};
-	static const char *mnames[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-									 "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
-	char buf[32]; /* Redraw large HH:MM and Date only when the minute changes */
-	if (sys_clock.min != last_drawn_min) {
-		last_drawn_min = (int8_t)sys_clock.min;
-		snprintf(buf, sizeof(buf), "%02u:%02u", sys_clock.hour, sys_clock.min);
+	static const char *wdays[8] = {"---", "SUN", "MON", "TUE",
+								   "WED", "THU", "FRI", "SAT"};
+	static const char *mnames[13] = {"---", "JAN", "FEB", "MAR", "APR",
+									 "MAY", "JUN", "JUL", "AUG", "SEP",
+									 "OCT", "NOV", "DEC"};
+	char buf[32];
+	cy_stc_rtc_config_t now = {0};
+	Cy_RTC_GetDateAndTime(
+		&now); /* Redraw large HH:MM and Date only when the minute changes */
+	if ((int8_t)now.min != last_drawn_min) {
+		last_drawn_min = (int8_t)now.min;
+		snprintf(buf, sizeof(buf), "%02lu:%02lu", (unsigned long)now.hour,
+				 (unsigned long)now.min);
 		ST7789_DrawString(38, 34, buf, COLOR_WHITE, COLOR_BLACK, 4);
-		snprintf(buf, sizeof(buf), "%s, %s %02u %04u",
-				 wdays[sys_clock.wday % 7], mnames[(sys_clock.month - 1) % 12],
-				 sys_clock.day, sys_clock.year);
+		uint32_t wd =
+			(now.dayOfWeek >= 1U && now.dayOfWeek <= 7U) ? now.dayOfWeek : 0U;
+		uint32_t mo = (now.month >= 1U && now.month <= 12U) ? now.month : 0U;
+		snprintf(buf, sizeof(buf), "%s, %s %02lu 20%02lu", wdays[wd],
+				 mnames[mo], (unsigned long)now.date, (unsigned long)now.year);
 		ST7789_DrawString(69, 76, buf, COLOR_CYAN, COLOR_BLACK, 1);
 	} /* Update :SS seconds and blinking colon once per second */
-	if (sys_clock.sec != last_drawn_sec) {
-		last_drawn_sec = (int8_t)sys_clock.sec;
-		char colon[2] = {(sys_clock.sec % 2 == 0) ? ':' : ' ', '\0'};
+	if ((int8_t)now.sec != last_drawn_sec) {
+		last_drawn_sec = (int8_t)now.sec;
+		char colon[2] = {((now.sec % 2U) == 0U) ? ':' : ' ', '\0'};
 		ST7789_DrawString(86, 34, colon, COLOR_CYAN, COLOR_BLACK, 4);
-		snprintf(buf, sizeof(buf), ":%02u", sys_clock.sec);
+		snprintf(buf, sizeof(buf), ":%02lu", (unsigned long)now.sec);
 		ST7789_DrawString(
 			164, 50, buf, COLOR_GRAY, COLOR_BLACK,
 			2); /* Bottom Lock-Screen Quick Glance (Temp + Compass Heading) */
@@ -514,7 +475,6 @@ static void render_level(float acc_x, float acc_y, float acc_z) {
 • MAIN UI RENDERER
 • ========================================================= */
 void UI_Render(const sensor_state_t *s, bool env_updated) {
-	clock_tick();
 	if (s == NULL || !display_on) {
 		return;
 	}
