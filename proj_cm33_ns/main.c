@@ -4,6 +4,7 @@
 #include "sensors.h"
 #include "ui_hud.h"
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 #ifndef CYBSP_USER_BTN1_PORT
@@ -21,13 +22,16 @@
 #define ANSI_CYAN    "\033[36m"
 #define ANSI_CLEAR   "\033[2J\033[H"
 
+volatile bool g_btn_irq_fired = false;
+
 static void user_btn_isr(void) {
     Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
     NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+    g_btn_irq_fired = true;
 }
 
 static void init_button_wakeup_irq(void) {
-    Cy_GPIO_SetInterruptEdge(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, CY_GPIO_INTR_FALLING);
+    Cy_GPIO_SetInterruptEdge(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, CY_GPIO_INTR_BOTH);
     Cy_GPIO_SetInterruptMask(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, 1UL);
     Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
 
@@ -84,12 +88,11 @@ int main(void) {
             while (!Cy_SCB_IsTxComplete(CYBSP_DEBUG_UART_HW)) {
             }
 
-            /* Wait for button release from the 1-second long press */
-            while (Cy_GPIO_Read(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN) == 0UL) {
-                Cy_SysLib_Delay(10);
-            }
+            /* Give time to release the button after the 1s hold, then clear pending IRQ */
+            Cy_SysLib_Delay(400);
             Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
             NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
+            g_btn_irq_fired = false;
 
             Cy_SysPm_CpuEnterDeepSleep(CY_SYSPM_WAIT_FOR_INTERRUPT);
             continue;
