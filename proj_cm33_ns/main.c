@@ -13,6 +13,13 @@
 #define CYBSP_USER_BTN1_IRQ  CYBSP_USER_BTN_IRQ
 #endif
 
+/* External Push-Buttons (Active-Low to GND with internal pull-up) */
+#define EXT_BTN_NEXT_PORT   P16_2_PORT
+#define EXT_BTN_NEXT_PIN    P16_2_PIN
+#define EXT_BTN_SLEEP_PORT  P16_7_PORT
+#define EXT_BTN_SLEEP_PIN   P16_7_PIN
+#define EXT_BTN_GPIO_IRQ    ioss_interrupts_gpio_16_IRQn
+
 #define ANSI_RESET   "\033[0m"
 #define ANSI_BOLD    "\033[1m"
 #define ANSI_RED     "\033[31m"
@@ -22,26 +29,63 @@
 #define ANSI_CYAN    "\033[36m"
 #define ANSI_CLEAR   "\033[2J\033[H"
 
-volatile bool g_btn_irq_fired = false;
+volatile bool g_builtin_btn_fired = false;
+volatile bool g_btn_next_fired = false;
+volatile bool g_btn_sleep_fired = false;
 
-static void user_btn_isr(void) {
+static void builtin_btn_isr(void) {
     Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
     NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
-    g_btn_irq_fired = true;
+    g_builtin_btn_fired = true;
 }
 
-static void init_button_wakeup_irq(void) {
+static void port16_btn_isr(void) {
+    if (Cy_GPIO_GetInterruptStatusMasked(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN) != 0UL) {
+        Cy_GPIO_ClearInterrupt(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN);
+        g_btn_next_fired = true;
+    }
+    if (Cy_GPIO_GetInterruptStatusMasked(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN) != 0UL) {
+        Cy_GPIO_ClearInterrupt(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN);
+        g_btn_sleep_fired = true;
+    }
+    NVIC_ClearPendingIRQ(EXT_BTN_GPIO_IRQ);
+}
+
+static void init_all_buttons_irq(void) {
+    /* 1. Built-in User Button (supports both edges for short/long press) */
     Cy_GPIO_SetInterruptEdge(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, CY_GPIO_INTR_BOTH);
     Cy_GPIO_SetInterruptMask(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN, 1UL);
     Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
 
-    const cy_stc_sysint_t btn_irq_cfg = {
+    const cy_stc_sysint_t builtin_irq_cfg = {
         .intrSrc = CYBSP_USER_BTN1_IRQ,
         .intrPriority = 3UL
     };
-    Cy_SysInt_Init(&btn_irq_cfg, user_btn_isr);
+    Cy_SysInt_Init(&builtin_irq_cfg, builtin_btn_isr);
     NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
     NVIC_EnableIRQ(CYBSP_USER_BTN1_IRQ);
+
+    /* 2. External Buttons on Port 16: P16_2 (Next) and P16_7 (Sleep/Wake) */
+    Cy_GPIO_Pin_FastInit(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN,
+                         CY_GPIO_DM_PULLUP, 1UL, HSIOM_SEL_GPIO);
+    Cy_GPIO_Pin_FastInit(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN,
+                         CY_GPIO_DM_PULLUP, 1UL, HSIOM_SEL_GPIO);
+
+    Cy_GPIO_SetInterruptEdge(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN, CY_GPIO_INTR_FALLING);
+    Cy_GPIO_SetInterruptMask(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN, 1UL);
+    Cy_GPIO_ClearInterrupt(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN);
+
+    Cy_GPIO_SetInterruptEdge(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN, CY_GPIO_INTR_FALLING);
+    Cy_GPIO_SetInterruptMask(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN, 1UL);
+    Cy_GPIO_ClearInterrupt(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN);
+
+    const cy_stc_sysint_t ext_irq_cfg = {
+        .intrSrc = EXT_BTN_GPIO_IRQ,
+        .intrPriority = 3UL
+    };
+    Cy_SysInt_Init(&ext_irq_cfg, port16_btn_isr);
+    NVIC_ClearPendingIRQ(EXT_BTN_GPIO_IRQ);
+    NVIC_EnableIRQ(EXT_BTN_GPIO_IRQ);
 }
 
 static void print_uart_telemetry(const sensor_state_t *s) {
@@ -72,7 +116,7 @@ int main(void) {
     if (CY_RSLT_SUCCESS != cybsp_init()) CY_ASSERT(0);
     __enable_irq();
     init_retarget_io();
-    init_button_wakeup_irq();
+    init_all_buttons_irq();
 
     Sensors_Init();
     UI_Init();
@@ -82,19 +126,35 @@ int main(void) {
             loop_count = 0;
         }
 
-        /* Enter System Deep Sleep when display is turned off */
+        /* Enter System Deep Sleep when either button turns off the display */
         if (!UI_IsDisplayOn()) {
-            printf("\r\n[SYS] Entering Deep Sleep... Press USER BTN1 to wake.\r\n");
+            printf("\r\n[SYS] Entering Deep Sleep... Press USER BTN1 or P16_7 to wake.\r\n");
             while (!Cy_SCB_IsTxComplete(CYBSP_DEBUG_UART_HW)) {
             }
 
-            /* Give time to release the button after the 1s hold, then clear pending IRQ */
-            Cy_SysLib_Delay(400);
+            /* Wait for release of P16_7 and give time for built-in button release */
+            while (Cy_GPIO_Read(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN) == 0UL) {
+                Cy_SysLib_Delay(10);
+            }
+            Cy_SysLib_Delay(350);
+
+            /* Mask out P16_2 during sleep so only P16_7 or USER BTN1 wakes the unit */
+            Cy_GPIO_SetInterruptMask(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN, 0UL);
+            Cy_GPIO_ClearInterrupt(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN);
+            Cy_GPIO_ClearInterrupt(EXT_BTN_SLEEP_PORT, EXT_BTN_SLEEP_PIN);
             Cy_GPIO_ClearInterrupt(CYBSP_USER_BTN1_PORT, CYBSP_USER_BTN1_PIN);
+            NVIC_ClearPendingIRQ(EXT_BTN_GPIO_IRQ);
             NVIC_ClearPendingIRQ(CYBSP_USER_BTN1_IRQ);
-            g_btn_irq_fired = false;
+
+            g_builtin_btn_fired = false;
+            g_btn_next_fired = false;
+            g_btn_sleep_fired = false;
 
             Cy_SysPm_CpuEnterDeepSleep(CY_SYSPM_WAIT_FOR_INTERRUPT);
+
+            /* Re-enable P16_2 screen-switch interrupt on wakeup */
+            Cy_GPIO_ClearInterrupt(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN);
+            Cy_GPIO_SetInterruptMask(EXT_BTN_NEXT_PORT, EXT_BTN_NEXT_PIN, 1UL);
             continue;
         }
 
